@@ -22,6 +22,7 @@ find_package(tf2_geometry_msgs REQUIRED)
 find_package(apriltag_msgs REQUIRED)
 find_package(interfaces REQUIRED)
 find_package(angles REQUIRED)
+find_package(nav2_costmap_2d REQUIRED)
 
 set(dependencies
   rclcpp
@@ -40,6 +41,7 @@ set(dependencies
   apriltag_msgs
   interfaces
   angles
+  nav2_costmap_2d
 )
 
 include_directories(
@@ -50,6 +52,8 @@ add_library(tetra_docking_plugins SHARED
   src/tetra_charging_dock.cpp
   src/tetra_lift_dock.cpp
   src/tag_staging.cpp
+  src/direct_staging.cpp
+  src/direct_staging_plan.cpp
   src/tag_view.cpp
   src/bumper_guard.cpp
   src/approach_shaping.cpp
@@ -100,6 +104,9 @@ if(BUILD_TESTING)
   # 계산만 하는 소스는 플러그인 라이브러리(도킹 서버·Nav2 에 묶임) 없이 따로 컴파일해 테스트한다
   ament_add_gtest(test_tag_search_plan test/test_tag_search_plan.cpp src/tag_search_plan.cpp)
   ament_target_dependencies(test_tag_search_plan angles)
+  # staging 직접 주행 (회전·직진·회전) 계산
+  ament_add_gtest(test_direct_staging_plan test/test_direct_staging_plan.cpp src/direct_staging_plan.cpp)
+  ament_target_dependencies(test_direct_staging_plan angles)
   ament_add_gtest(test_dock_geometry test/test_dock_geometry.cpp src/tag_view.cpp)
   ament_target_dependencies(test_dock_geometry angles tf2)
   # 라이다 도킹 마커 모드의 순수 계산 (헤더만)

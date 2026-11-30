@@ -22,8 +22,12 @@
 #include "opennav_docking/simple_charging_dock.hpp"
 #include "apriltag_msgs/msg/april_tag_detection_array.hpp"
 #include "interfaces/srv/toggle_on.hpp"
+#include "nav2_costmap_2d/costmap_subscriber.hpp"
+#include "nav2_costmap_2d/footprint_subscriber.hpp"
+#include "nav2_costmap_2d/costmap_topic_collision_checker.hpp"
 #include "tetra_docking/tag_view.hpp"
 #include "tetra_docking/tag_search_plan.hpp"
+#include "tetra_docking/direct_staging_plan.hpp"
 
 namespace tetra_docking
 {
@@ -97,6 +101,44 @@ protected:
     const DockSample & dock, const std::string & frame, double staging_distance,
     geometry_msgs::msg::PoseStamped & robot_pose);
   bool isRetryingApproach();
+
+  // 태그 staging 직접 주행 (direct_staging.cpp): Nav2(map, AMCL) 대신 플러그인이 odom 에서 staging 까지 몬다
+  struct DirectStaging
+  {
+    // 설정 (tag_staging_direct*)
+    bool enabled{false};
+    double linear_speed{0.15};
+    double angular_speed{0.4};
+    double timeout{20.0};
+    double max_distance{1.0};
+    std::string frame{"odom"};
+    // 진행 중인 주행. getStagingPose 가 시작하고 getRefinedPose 가 매 주기 몬다
+    bool active{false};
+    bool reverse{false};
+    Pose2d target;
+    DirectStagingPhase phase{DirectStagingPhase::kTurnToPath};
+    rclcpp::Time started{0, 0, RCL_ROS_TIME};
+    rclcpp::Time arrived{0, 0, RCL_ROS_TIME};
+    // 지난 주기에 낸 속도 (출발 가속 제한)
+    double linear{0.0};
+    double angular{0.0};
+    rclcpp::Time commanded{0, 0, RCL_ROS_TIME};
+  };
+  void configureDirectStaging(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name);
+  bool beginDirectStaging(
+    const geometry_msgs::msg::PoseStamped & staging, geometry_msgs::msg::PoseStamped & robot_pose);
+  bool driveDirectStaging();
+  bool settleAtDirectStaging(const rclcpp::Time & now, const Pose2d & robot);
+  bool lookupDirectStagingPose(Pose2d & pose);
+  bool isDirectStagingPathClear(const Pose2d & robot, DirectStagingPhase phase);
+  DirectStagingLimits directStagingLimits() const;
+  void publishDirectStagingCommand(double linear, double angular);
+  DirectStaging direct_staging_;
+  rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr direct_staging_cmd_pub_;
+  std::unique_ptr<nav2_costmap_2d::CostmapSubscriber> direct_costmap_sub_;
+  std::unique_ptr<nav2_costmap_2d::FootprintSubscriber> direct_footprint_sub_;
+  std::unique_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker> direct_collision_checker_;
+
   // 마지막 getRefinedPose 시각. 도킹 서버는 접근이 실패하면 곧바로 getStagingPose 로 staging 에 되돌아가므로
   // 이게 방금이면 그 호출은 재시도다
   rclcpp::Time last_refine_time_{0, 0, RCL_ROS_TIME};

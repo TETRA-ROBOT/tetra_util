@@ -111,6 +111,7 @@ void TetraChargingDock::configure(
 
   toggle_on_client_ = node->create_client<interfaces::srv::ToggleOn>("turn_on_cmd");
   configureTagStaging(node, name);
+  configureDirectStaging(node, name);
   configureBumperGuard(node, name);
   configureApproachShaping(node, name);
   configureDockOffset(node, name);

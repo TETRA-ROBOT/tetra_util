@@ -1,5 +1,6 @@
 // 태그 정렬 staging: 도킹을 시작할 때 태그가 보이면 그 검출로 도크 자세를 다시 구해 태그 정면 축 위의
-// staging 자세를 돌려준다. 도킹 서버는 이 자세로 Nav2(NavigateToPose)를 보내고, 거기서 마지막 직선 접근을 한다.
+// staging 자세를 돌려준다. tag_staging_direct 면 플러그인이 odom 으로 직접 몰고(direct_staging.cpp), 아니면 도킹 서버가
+// 이 자세로 Nav2(NavigateToPose)를 보낸다. 거기서 마지막 직선 접근을 한다.
 // 비스듬한 자리에서 바로 접근하면 제어 법칙이 도는 동안 태그가 시야 밖으로 나가 검출 실패(904)로 멈췄다
 // (SM 은 RGB 센서가 중심에서 옆으로 치우쳐 더 일찍 놓쳤다).
 #include "tetra_docking/tetra_charging_dock.hpp"
@@ -73,6 +74,8 @@ void TetraChargingDock::cameraInfoCallback(const sensor_msgs::msg::CameraInfo::S
 geometry_msgs::msg::PoseStamped TetraChargingDock::getStagingPose(
   const geometry_msgs::msg::Pose & pose, const std::string & frame)
 {
+  // 지난 도킹이 staging 직접 주행 중에 취소·실패로 끝났으면 남은 주행을 버린다
+  direct_staging_.active = false;
   if (isUndockRequest(pose, frame)) {
     return SimpleChargingDock::getStagingPose(pose, frame);
   }
@@ -83,7 +86,10 @@ geometry_msgs::msg::PoseStamped TetraChargingDock::getStagingPose(
   if (!tag_staging_ || lidar_mode_) {
     return SimpleChargingDock::getStagingPose(pose, frame);
   }
-  const std::string & staging_frame = tag_staging_frame_.empty() ? frame : tag_staging_frame_;
+  // 직접 주행(tag_staging_direct)은 odom(도킹 서버 fixed_frame)에서 낸다. 재시도 때 도킹 서버가 자기 제어기로
+  // staging 에 되돌아가는 것도 이 자세라, 처음부터 끝까지 AMCL(map) 을 거치지 않는다
+  const std::string & staging_frame = direct_staging_.enabled ?
+    direct_staging_.frame : (tag_staging_frame_.empty() ? frame : tag_staging_frame_);
   TagDockEstimate estimate;
   if (!estimateDockFromTag(staging_frame, estimate)) {
     RCLCPP_WARN(node_->get_logger(), "Tag staging unavailable, staging from the goal dock pose");
@@ -102,17 +108,23 @@ geometry_msgs::msg::PoseStamped TetraChargingDock::getStagingPose(
   orientation.setRPY(0.0, 0.0, dock.yaw + staging_yaw_offset_);
   staging.pose.orientation = tf2::toMsg(orientation);
 
-  geometry_msgs::msg::PoseStamped robot_pose;
-  if (robotOnApproachLine(dock, staging_frame, distance, robot_pose)) {
-    // 도킹 서버는 로봇이 staging 자세 허용 범위 안이면 Nav2 주행을 건너뛴다
-    staging = robot_pose;
-  }
   RCLCPP_INFO(
     node_->get_logger(),
     "Tag staging: dock (%.2f, %.2f, %.2f rad) in %s from %zu samples, staging %.2f m before the dock "
     "at (%.2f, %.2f)", dock.x, dock.y, dock.yaw, staging_frame.c_str(), estimate.samples, distance,
     staging.pose.position.x, staging.pose.position.y);
+  // 실제로 설 자리를 보여 준다 (아래에서 로봇 자세로 바꿔 돌려줘도)
   staging_pose_pub_->publish(staging);
+
+  geometry_msgs::msg::PoseStamped robot_pose;
+  if (robotOnApproachLine(dock, staging_frame, distance, robot_pose)) {
+    // 도킹 서버는 로봇이 staging 자세 허용 범위 안이면 Nav2 주행을 건너뛴다
+    staging = robot_pose;
+  } else if (!isRetryingApproach() && beginDirectStaging(staging, robot_pose)) {
+    // 여기서도 Nav2 를 건너뛰게 하고, staging 까지는 초기 인식 동안 getRefinedPose 가 odom 으로 몬다 (direct_staging.cpp).
+    // 재시도(resetApproach)는 도킹 서버가 자기 제어기로 이 staging(odom)에 되돌아가므로 그대로 둔다
+    staging = robot_pose;
+  }
   return staging;
 }
 

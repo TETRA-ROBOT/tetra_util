@@ -34,6 +34,10 @@ bool TetraChargingDock::getRefinedPose(geometry_msgs::msg::PoseStamped & pose, s
   last_refine_ns_.store(last_refine_time_.nanoseconds());
   contact_stop_logged_.store(false);
   stopIfBumperPressed();
+  // 태그 staging 으로 직접 가는 중이면 도크 자세를 내지 않는다. 도킹 서버는 초기 인식 루프에서 기다리고 취소를 본다 (direct_staging.cpp)
+  if (driveDirectStaging()) {
+    return false;
+  }
   // 관제 옵션 dock_detection 이 lidar 이면 태그 대신 스테이션의 V 자 홈 검출을 쓴다 (lidar_detection.cpp)
   if (lidar_mode_) {
     return refineFromLidarDetection(pose, id);

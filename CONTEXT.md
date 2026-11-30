@@ -20,9 +20,17 @@
   [ 도킹 시작 요청 (Action) ]
               │
               ▼
-  [ 1단계: staging 자세로 접근 ] (Nav2 자율주행)
+  [ 1단계: staging 자세로 접근 ]
      tag_staging 이 켜져 있고 태그가 보이면 검출 평균으로 구한 태그 정면 축 위 지점,
      아니면 목표 도크 자세 + staging_x_offset (src/tag_staging.cpp)
+     tag_staging_direct 가 켜져 있고(2026-12-01 부터 M·MH·EDU·SM·H) 태그로 staging 을 구했으면 Nav2 를 쓰지 않는다:
+     staging 을 odom(fixed_frame)에서 내고, getStagingPose 는 로봇 자세를 돌려줘 도킹 서버가 Nav2 를 건너뛰게 한 뒤,
+     초기 인식 루프(doInitialPerception)가 매 주기 부르는 getRefinedPose 에서 플러그인이 제자리 회전 → 직진(0.5 m 안 바로 뒤면 후진)
+     → 제자리 회전으로 몬다 (src/direct_staging.cpp, 계산은 src/direct_staging_plan.cpp). AMCL 이 틀리거나 보정돼도 태그 기준 자리에 선다.
+     취소는 도킹 서버가 그 루프에서 매 주기 본다. 남은 경로는 도킹 제어기와 같은 local costmap·footprint 로 매 주기 보고 막히면 선다.
+     처음부터 막혔거나 tag_staging_direct_max_distance 보다 멀거나 태그로 staging 을 못 구했으면 예전처럼 Nav2 로 간다.
+     재시도(resetApproach)는 원래 Nav2 가 아니라 도킹 서버 제어기로 staging 에 돌아간다. 직접 주행을 켜면 그 staging 도 odom 이다.
+     이 주행 시간도 initial_perception_timeout 에 들어가므로 tetra_config 에서 그 값을 tag_staging_direct_timeout 만큼 늘렸다
               │
               ▼
   [ 2단계: AR 마커/라인 정밀 정렬 ] (tetra_docking 플러그인)
@@ -75,8 +83,9 @@
 ## tetra_docking 소스와 테스트
 
 - 계산만 하는 코드는 ROS 없이 테스트한다: `src/tag_search_plan.cpp`(탐색 단계·가운데 맞추기·탐색 상태),
-  `include/tetra_docking/dock_geometry.hpp`(태그 → 도크 오프셋 회전), `src/tag_view.cpp`(영상 투영·표본 평균).
+  `include/tetra_docking/dock_geometry.hpp`(태그 → 도크 오프셋 회전), `src/tag_view.cpp`(영상 투영·표본 평균),
+  `src/direct_staging_plan.cpp`(staging 직접 주행의 회전·직진·회전, 충돌 검사 표본).
   `colcon test --packages-select tetra_docking` (`test/`, ament_cmake_gtest).
-- 로봇에 명령을 내거나 TF 를 읽는 쪽은 `tag_search.cpp`, `refined_pose.cpp`, `tag_dock_estimate.cpp`, `tag_staging.cpp` 다.
+- 로봇에 명령을 내거나 TF 를 읽는 쪽은 `tag_search.cpp`, `refined_pose.cpp`, `tag_dock_estimate.cpp`, `tag_staging.cpp`, `direct_staging.cpp` 다.
   새 계산을 넣을 때는 위 순수 함수 쪽에 두고 테스트를 붙인다.
 - 각도 차이는 `angles::normalize_angle` 로 구한다 (파일마다 따로 만들지 않는다).
