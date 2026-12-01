@@ -79,6 +79,8 @@
 (`src/pocket_detection.cpp`, 순수 계산·`test/test_pocket_detection.cpp`), 입구에서 `pocket_insert_depth` 안쪽을 도크 자세로 낸다 (`src/lift_pocket.cpp`).
 - 처음 사전 자세는 지도에 등록한 LOAD/UNLOAD 위치(짐 뜨는 자리), 이후는 지난 검출(odom 에 평활). 입구를 넘은 뒤 다리가 가려지면 기억한 값으로 들어간다.
 - 외곽 꼭짓점이 입구를 넘을 때 다리 안쪽 면에서 `pocket_entry_margin` 안이면, 또는 스캔 점이 외곽에서 `pocket_min_side/front_clearance` 안이면 0 속도 + FailedToControl.
+- 앞 끝이 입구 0.10 m 앞까지 온 뒤(costmap 충돌 검사가 꺼지는 곳)에는 새 스캔이 `pocket_scan_timeout`(0.3 s) 넘게 없어도 0 속도 + FailedToControl (`pocketScanStale`).
+  예전에는 스캔이 끊기면 여유 검사가 돌지 않고 `pocket_lost_timeout` 은 입구 앞에서만 걸려, 기억한 자세로 눈을 감고 들어갔다.
 - 도착은 포트 축 깊이로 판정하고 바로 0 속도를 낸다. 그 뒤 `lift_action_mode`(H 2 = 최대) CN 명령.
 - 다리 사이에서는 도킹 서버 costmap 충돌 검사가 다리를 충돌로 보므로 H `dock_collision_threshold` 를 insert_depth + footprint 앞 + 0.1 로 넓혔다 (Jazzy 는 실행 중 못 바꿈).
 - 빠져나올 때는 관제가 같은 도크 종류로 UndockRobot 을 보내 staging_x_offset 만큼 곧게 후진한다 (TetraSingleManagement `lift-port-departure.ts`).

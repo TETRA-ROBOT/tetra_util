@@ -101,6 +101,16 @@ SideClearance footprintClearance(
 bool entryPoseClear(
   const PocketPose & robot_in_pocket, const RectFootprint & footprint, double inner_width, double margin, double lookahead);
 
+/**
+ * 다리 사이에서 스캔이 끊겼는지. 다리 사이에서는 도킹 서버 costmap 충돌 검사가 꺼져(dock_collision_threshold) 스캔 여유 검사만 남는데,
+ * 스캔이 끊기면 그 검사도 돌지 않아 기억한 포트 자세만 믿고 눈을 감은 채 들어간다
+ * @param front_in_pocket 로봇 앞 끝의 포트 축 좌표 (입구 0, 안쪽이 +)
+ * @param check_distance 앞 끝이 입구 앞 이 거리 안에 오면 다리 사이로 본다 (여유 검사를 시작하는 거리와 같게)
+ * @param scan_age 마지막 새 스캔을 받은 뒤 지난 시간 (s). 받은 적이 없으면 무한대
+ * @param timeout 이보다 오래되면 끊긴 것으로 본다 (s)
+ */
+bool pocketScanStale(double front_in_pocket, double check_distance, double scan_age, double timeout);
+
 /** 프레임 b 에서 본 프레임 a 의 자세 pose_in_a 를 b 기준으로 (frame_a_in_b ∘ pose_in_a) */
 PocketPose composePose(const PocketPose & frame_a_in_b, const PocketPose & pose_in_a);
 

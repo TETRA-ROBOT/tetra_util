@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 #include <vector>
 
 #include "tetra_docking/pocket_detection.hpp"
@@ -12,6 +13,7 @@ using tetra_docking::footprintClearance;
 using tetra_docking::invertPose;
 using tetra_docking::PocketParams;
 using tetra_docking::PocketPose;
+using tetra_docking::pocketScanStale;
 using tetra_docking::Point2;
 using tetra_docking::RectFootprint;
 
@@ -128,4 +130,19 @@ TEST(PocketPoseMath, InverseUndoesCompose)
   EXPECT_NEAR(back.x, b.x, 1e-9);
   EXPECT_NEAR(back.y, b.y, 1e-9);
   EXPECT_NEAR(back.yaw, b.yaw, 1e-9);
+}
+
+TEST(PocketScan, StaleScanBetweenLegsStopsTheRobot)
+{
+  const double inf = std::numeric_limits<double>::infinity();
+  // 입구를 넘은 뒤(앞 끝 +0.2 m) 0.5 s 동안 새 스캔이 없으면 멈춘다
+  EXPECT_TRUE(pocketScanStale(0.2, 0.10, 0.5, 0.3));
+  EXPECT_FALSE(pocketScanStale(0.2, 0.10, 0.1, 0.3));
+  // 입구 바로 앞(여유 검사를 시작하는 0.10 m 안)부터 본다. costmap 충돌 검사가 꺼지는 곳과 같다
+  EXPECT_TRUE(pocketScanStale(-0.05, 0.10, 0.5, 0.3));
+  // 입구에서 멀면 보지 않는다 (pocket_lost_timeout·costmap 검사가 맡는다)
+  EXPECT_FALSE(pocketScanStale(-0.5, 0.10, 0.5, 0.3));
+  // 스캔을 한 번도 못 받았거나 시간 계산이 깨졌으면 끊긴 것으로 본다
+  EXPECT_TRUE(pocketScanStale(0.2, 0.10, inf, 0.3));
+  EXPECT_TRUE(pocketScanStale(0.2, 0.10, std::nan(""), 0.3));
 }

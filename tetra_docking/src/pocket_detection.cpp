@@ -267,4 +267,13 @@ bool entryPoseClear(
   return true;
 }
 
+bool pocketScanStale(double front_in_pocket, double check_distance, double scan_age, double timeout)
+{
+  // 입구 앞에서는 costmap 충돌 검사가 살아 있고 pocket_lost_timeout 이 다리를 놓친 것을 본다
+  if (front_in_pocket < -check_distance) {
+    return false;
+  }
+  return !(scan_age <= timeout);  // NaN 도 끊긴 것으로 본다
+}
+
 }  // namespace tetra_docking

@@ -48,6 +48,7 @@ protected:
   bool refineFromPocket(geometry_msgs::msg::PoseStamped & pose);
   bool updatePocketFromScan(const PocketPose & robot_in_fixed, const PocketPose & prior_in_fixed);
   void checkPocketClearance(const std::vector<Point2> & points_in_base, const PocketPose & robot_in_pocket);
+  void checkPocketScanFresh(const PocketPose & robot_in_pocket, const rclcpp::Time & now);
   bool lookupPose2d(const std::string & target, const std::string & source, PocketPose & out);
   bool isDockedInPocket();
 
@@ -62,12 +63,16 @@ protected:
   double entry_margin_{0.03};
   double entry_lookahead_{0.03};
   double pocket_lost_timeout_{2.0};
+  // 다리 사이에서 새 스캔이 이보다 오래 없으면 멈춘다 (s)
+  double pocket_scan_timeout_{0.3};
   double pocket_filter_coef_{0.3};
   double clearance_side_reach_{0.25};
   rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr scan_sub_;
   rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr stop_pub_;
   std::mutex scan_mutex_;
   sensor_msgs::msg::LaserScan::SharedPtr latest_scan_;
+  // 시각이 바뀐 새 스캔을 마지막으로 받은 노드 시각 (scan_mutex_). 같은 스캔을 다시 내는 드라이버도 끊긴 것으로 본다
+  rclcpp::Time latest_scan_received_{0, 0, RCL_ROS_TIME};
   rclcpp::Time used_scan_stamp_{0, 0, RCL_ROS_TIME};
   // 포트 입구 자세 (pocket_frame_, 보통 odom). 다리가 잠깐 가려져도 이 값으로 들어간다
   bool pocket_valid_{false};
