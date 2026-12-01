@@ -10,7 +10,9 @@ import math
 from dataclasses import dataclass
 from enum import Enum
 
-from .scan_matcher import Pose2D, SearchResult, normalize_angle
+import numpy as np
+
+from .scan_matcher import MapMatcher, Pose2D, SearchResult, SearchWindow, normalize_angle
 
 
 @dataclass(frozen=True)
@@ -46,6 +48,19 @@ def decide(config: PolicyConfig, current: Pose2D, current_ratio: float, result: 
     if moved < config.min_correction_distance and turned < config.min_correction_yaw:
         return Decision.ALREADY_ALIGNED
     return Decision.CORRECT
+
+
+def find_correction(matcher: MapMatcher, points: np.ndarray, current: Pose2D, current_ratio: float,
+                    windows: list[SearchWindow], config: PolicyConfig, ambiguity_distance: float,
+                    ambiguity_yaw: float) -> tuple[Decision, SearchResult]:
+    """좁은 창부터 차례로 찾아 처음으로 NO_MATCH 가 아닌 결과에서 멈춘다. 다 못 찾으면 마지막 창의 결과."""
+    decision, result = Decision.NO_MATCH, None
+    for window in windows:
+        result = matcher.search(points, current, window, ambiguity_distance, ambiguity_yaw)
+        decision = decide(config, current, current_ratio, result)
+        if decision is not Decision.NO_MATCH:
+            break
+    return decision, result
 
 
 class LostDetector:

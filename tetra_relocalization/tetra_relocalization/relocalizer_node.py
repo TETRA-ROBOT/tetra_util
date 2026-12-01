@@ -3,12 +3,14 @@
 매 check_period 마다 지금 자세에서 스캔이 지도와 맞는 비율을 재 ~/scan_match_ratio 로 낸다.
 비율이 낮게 이어지면 근처(local_*)를, 거기서 못 찾으면 넓게(wide_*) 찾고, policy.decide 가 허락할 때만 바로잡는다.
 결과는 ~/event 에 JSON 으로 낸다. apply 를 false 로 두면 찾기만 하고 바로잡지 않는다 (현장 시험용).
+찾기는 수 초 걸려 실행기 밖 스레드(search_worker)에서 돌린다. 그동안 지도·/initialpose·AMCL 상태가 바뀌면 결과를 버린다.
 """
 
 from __future__ import annotations
 
 import json
 import math
+import threading
 
 import numpy as np
 import rclpy
@@ -25,9 +27,10 @@ from std_msgs.msg import Float32, String
 from std_srvs.srv import Empty
 from tf2_ros import Buffer, TransformException, TransformListener
 
-from .policy import Decision, LostDetector, PolicyConfig, decide
+from .policy import Decision, LostDetector, PolicyConfig, find_correction
 from .scan_matcher import (MapMatcher, Pose2D, SearchResult, SearchWindow, base_pose_from_sensor,
                            scan_to_points)
+from .search_worker import SearchWorker
 
 NOMOTION_UPDATES = 3
 
@@ -47,6 +50,12 @@ class Relocalizer(Node):
         self._declare_parameters()
         self._config = PolicyConfig(**{name: self._param(name) for name in PolicyConfig.__dataclass_fields__})
         self._detector = LostDetector(self._config)
+        # 실행기 콜백과 찾기 스레드가 같이 쓰는 값(_detector, _generation, _pending_nomotion)을 지킨다
+        self._state_lock = threading.Lock()
+        # 지도·/initialpose·AMCL 활성이 바뀔 때마다 올린다. 찾는 동안 바뀌었으면 그 결과는 이미 맞지 않는다
+        self._generation = 0
+        self._worker: SearchWorker[tuple[Decision, SearchResult]] = SearchWorker(
+            lambda error: self.get_logger().error(f'위치 찾기 실패: {error!r}'))
         self._matcher: MapMatcher | None = None
         self._scan: LaserScan | None = None
         self._odom: Odometry | None = None
@@ -98,7 +107,7 @@ class Relocalizer(Node):
         occupied = np.array(grid.data, dtype=np.int16).reshape(info.height, info.width) > 50
         self._matcher = MapMatcher(occupied, info.resolution, info.origin.position.x, info.origin.position.y,
                                    self._param('hit_tolerance'))
-        self._detector.hold(self._now(), self._config.hold_after_initial_pose)
+        self._invalidate(self._config.hold_after_initial_pose)
         self.get_logger().info(f'지도를 받았습니다 ({info.width}x{info.height}, {info.resolution:.3f} m)')
 
     def _on_scan(self, scan: LaserScan) -> None:
@@ -109,7 +118,13 @@ class Relocalizer(Node):
 
     def _on_initial_pose(self, _: PoseWithCovarianceStamped) -> None:
         # 사람이 웹에서 지정했든 이 노드가 보냈든 AMCL 이 수렴할 시간을 준다
-        self._detector.hold(self._now(), self._config.hold_after_initial_pose)
+        self._invalidate(self._config.hold_after_initial_pose)
+
+    def _invalidate(self, hold_seconds: float) -> None:
+        """위치 판단의 바탕이 바뀌었다. 잠깐 쉬고, 진행 중인 찾기 결과는 쓰지 않는다"""
+        with self._state_lock:
+            self._generation += 1
+            self._detector.hold(self._now(), hold_seconds)
 
     def _poll_amcl_state(self) -> None:
         if not self._amcl_state_client.service_is_ready():
@@ -121,9 +136,9 @@ class Relocalizer(Node):
                                                and done.result().current_state.id == State.PRIMARY_STATE_ACTIVE))
 
     def _set_amcl_active(self, active: bool) -> None:
-        if active and not self._amcl_active:
-            # 다시 켜질 때는 보통 새 지도·새 초기 위치가 함께 온다
-            self._detector.hold(self._now(), self._config.hold_after_initial_pose)
+        if active != self._amcl_active:
+            # 다시 켜질 때는 보통 새 지도·새 초기 위치가 함께 온다. 꺼질 때(맵핑 전환)는 찾던 결과를 버린다
+            self._invalidate(self._config.hold_after_initial_pose)
         self._amcl_active = active
 
     def _moving_too_fast(self) -> bool:
@@ -156,25 +171,44 @@ class Relocalizer(Node):
             return
         ratio = self._matcher.ratio(points, sensor)
         self._ratio_pub.publish(Float32(data=float(ratio)))
-        if self._detector.update(self._now(), ratio):
-            self._relocalize(points, sensor, mount, ratio, scan)
+        # 찾는 중에도 일치율은 계속 낸다 (관제 기록). 새 찾기는 지금 찾기가 끝난 뒤에만
+        if self._worker.busy():
+            return
+        with self._state_lock:
+            lost = self._detector.update(self._now(), ratio)
+            generation = self._generation
+        if lost:
+            self._start_relocalize(points, sensor, mount, ratio, scan, generation)
 
-    def _relocalize(self, points: np.ndarray, sensor: Pose2D, mount: Pose2D, ratio: float, scan: LaserScan) -> None:
-        decision, result = Decision.NO_MATCH, None
-        for window in self._windows():
-            result = self._matcher.search(points, sensor, window, self._param('ambiguity_distance'),
-                                          math.radians(self._param('ambiguity_yaw_deg')))
-            decision = decide(self._config, sensor, ratio, result)
-            if decision is not Decision.NO_MATCH:
-                break
+    def _start_relocalize(self, points: np.ndarray, sensor: Pose2D, mount: Pose2D, ratio: float, scan: LaserScan,
+                          generation: int) -> None:
+        # 콜백이 지도를 바꿔도 이 찾기는 시작할 때의 지도로 끝낸다 (MapMatcher 는 읽기만 한다)
+        matcher, windows = self._matcher, self._windows()
+        ambiguity_distance = self._param('ambiguity_distance')
+        ambiguity_yaw = math.radians(self._param('ambiguity_yaw_deg'))
+        self._worker.start(
+            lambda: find_correction(matcher, points, sensor, ratio, windows, self._config, ambiguity_distance,
+                                    ambiguity_yaw),
+            lambda outcome: self._finish_relocalize(outcome, sensor, mount, ratio, scan, generation))
+
+    def _finish_relocalize(self, outcome: tuple[Decision, SearchResult], sensor: Pose2D, mount: Pose2D, ratio: float,
+                           scan: LaserScan, generation: int) -> None:
+        """찾기 스레드에서 불린다"""
+        if not rclpy.ok():
+            return
+        decision, result = outcome
+        with self._state_lock:
+            # 찾는 동안 사람이 위치를 지정했거나 지도·AMCL 이 바뀌었으면 이 결과로 덮어쓰지 않는다
+            stale = generation != self._generation or not self._amcl_active
         current = base_pose_from_sensor(sensor, mount)
         found = base_pose_from_sensor(result.pose, mount)
-        applied = decision is Decision.CORRECT and self._param('apply')
-        self._report(decision, applied, current, found, ratio, result)
+        applied = decision is Decision.CORRECT and self._param('apply') and not stale
+        self._report(decision, applied, current, found, ratio, result, stale)
         if applied:
             self._publish_initial_pose(found, scan)
-        else:
-            self._detector.hold(self._now(), self._config.retry_interval)
+        elif not stale:
+            with self._state_lock:
+                self._detector.hold(self._now(), self._config.retry_interval)
 
     def _windows(self) -> list[SearchWindow]:
         windows = [SearchWindow(self._param('local_radius'), math.radians(self._param('local_yaw_range_deg')),
@@ -185,10 +219,13 @@ class Relocalizer(Node):
         return windows
 
     def _report(self, decision: Decision, applied: bool, current: Pose2D, found: Pose2D, ratio: float,
-                result: SearchResult) -> None:
+                result: SearchResult, stale: bool) -> None:
         event = {'decision': decision.value, 'applied': applied, 'from': _pose_json(current), 'to': _pose_json(found),
                  'ratio_before': round(ratio, 3), 'ratio_after': round(result.ratio, 3),
                  'runner_up_ratio': round(result.runner_up_ratio, 3)}
+        if stale:
+            event['discarded'] = 'state_changed_while_searching'
+
         self._event_pub.publish(String(data=json.dumps(event)))
         log = self.get_logger().warn if decision is Decision.CORRECT else self.get_logger().info
         log(f'위치 재추정: {json.dumps(event, ensure_ascii=False)}')
@@ -206,14 +243,18 @@ class Relocalizer(Node):
         message.pose.covariance[0] = message.pose.covariance[7] = xy_variance
         message.pose.covariance[35] = math.radians(self._param('corrected_yaw_stddev_deg')) ** 2
         self._initial_pose_pub.publish(message)
-        self._detector.hold(self._now(), self._config.hold_after_initial_pose)
-        self._pending_nomotion = NOMOTION_UPDATES
+        with self._state_lock:
+            self._detector.hold(self._now(), self._config.hold_after_initial_pose)
+            self._pending_nomotion = NOMOTION_UPDATES
 
     def _request_nomotion_update(self) -> None:
         # 서 있는 로봇은 AMCL 이 갱신하지 않으므로 새 파티클을 스캔에 몇 번 맞춰 둔다 (웹 위치 추정과 같은 방식)
-        if self._pending_nomotion <= 0 or not self._nomotion_client.service_is_ready():
+        if not self._nomotion_client.service_is_ready():
             return
-        self._pending_nomotion -= 1
+        with self._state_lock:
+            if self._pending_nomotion <= 0:
+                return
+            self._pending_nomotion -= 1
         self._nomotion_client.call_async(Empty.Request())
 
 
