@@ -23,14 +23,18 @@ from .driver_scale import WheelScaleClient
 from .evaluation import ROTATION, STRAIGHT, Trial
 from .http_api import start_server
 from .motion_match import Motion, match, normalize_angle, scan_to_base_points
-from .motion_plan import MotionLimits, front_clearance, nearest_obstacle, rotation_speed, straight_speed
+from .motion_plan import (MotionLimits, load_clearances, rotation_blocked, rotation_speed, scan_age, scan_is_stale,
+                          straight_blocked, straight_speed)
 
 TICK_PERIOD = 0.05
 
 
-def yaw_of(msg: Odometry) -> float:
-    q = msg.pose.pose.orientation
+def quaternion_yaw(q: object) -> float:
     return math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+
+
+def yaw_of(msg: Odometry) -> float:
+    return quaternion_yaw(msg.pose.pose.orientation)
 
 
 class OdomCalibratorNode(Node):
@@ -39,9 +43,15 @@ class OdomCalibratorNode(Node):
         super().__init__('odom_calibrator')
         declare = self.declare_parameter
         self.base_frame = declare('base_frame', 'base_footprint').value
-        self.corridor_half_width = float(declare('corridor_half_width', 0.35).value)
-        self.stop_distance = float(declare('stop_distance', 0.45).value)
-        self.rotation_clearance = float(declare('rotation_clearance', 0.45).value)
+        # API 가 모델 외곽(Nav2 footprint)을 넘긴다. 앞·옆·회전 안전 거리를 모두 거기서 구한다 (motion_plan)
+        self.clearances, footprint_warning = load_clearances(declare('footprint', '').value,
+                                                             float(declare('footprint_margin', 0.10).value),
+                                                             float(declare('stop_margin', 0.25).value))
+        if footprint_warning:
+            self.get_logger().warn(footprint_warning)
+        self.get_logger().info(f'안전 거리 (base 기준 m): {self.clearances}')
+        # 라이다가 멈추면 마지막 스캔이 남는다. 이보다 오래된 스캔으로는 움직이지 않는다 (10 Hz 라이다면 세 장을 놓친 것)
+        self.scan_timeout = float(declare('scan_timeout', 0.3).value)
         self.settle_time = float(declare('settle_time', 1.5).value)
         self.scans_per_pose = int(declare('scans_per_pose', 3).value)
         self.deadman_timeout = float(declare('deadman_timeout', 5.0).value)
@@ -50,6 +60,7 @@ class OdomCalibratorNode(Node):
         self._lock = threading.Lock()
         self._sensor_in_base: Optional[Motion] = None
         self._scan_points: Optional[np.ndarray] = None
+        self._scan_received: Optional[float] = None
         self._odom: Optional[Odometry] = None
         self._last_touch = time.monotonic()
         self._phase = 'idle'
@@ -88,6 +99,7 @@ class OdomCalibratorNode(Node):
                                      msg.range_min, msg.range_max, self._sensor_in_base)
         with self._lock:
             self._scan_points = points
+            self._scan_received = time.monotonic()
             if self._phase in ('capture_start', 'capture_end'):
                 self._captured.append(points)
 
@@ -96,9 +108,7 @@ class OdomCalibratorNode(Node):
             tf = self.tf_buffer.lookup_transform(self.base_frame, frame, rclpy.time.Time())
         except tf2_ros.TransformException:
             return None
-        q = tf.transform.rotation
-        yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
-        return Motion(tf.transform.translation.x, tf.transform.translation.y, yaw)
+        return Motion(tf.transform.translation.x, tf.transform.translation.y, quaternion_yaw(tf.transform.rotation))
 
     def _on_odom(self, msg: Odometry) -> None:
         with self._lock:
@@ -143,11 +153,10 @@ class OdomCalibratorNode(Node):
     def _begin_motion(self, now: float) -> None:
         self._start_scans = self._captured
         points = self._start_scans[-1]
-        if self._kind == STRAIGHT and front_clearance(points, self.corridor_half_width) < \
-                self._target + self.stop_distance:
+        if self._kind == STRAIGHT and straight_blocked(points, self.clearances, self._target):
             self._abort('blocked_front')
             return
-        if self._kind == ROTATION and nearest_obstacle(points) < self.rotation_clearance:
+        if self._kind == ROTATION and rotation_blocked(points, self.clearances, rotating=False):
             self._abort('blocked_around')
             return
         odom = self._odom
@@ -158,18 +167,21 @@ class OdomCalibratorNode(Node):
         self._set_phase('moving', now)
 
     def _drive(self, now: float) -> None:
-        points = self._scan_points if self._scan_points is not None else np.empty((0, 2))
         if now > self._deadline:
             self._abort('timeout')
             return
+        if scan_is_stale(self._scan_received, now, self.scan_timeout):
+            self._abort('no_scan', f'마지막 스캔이 {scan_age(self._scan_received, now):.2f} s 전입니다')
+            return
+        points = self._scan_points
         if self._kind == STRAIGHT:
-            if front_clearance(points, self.corridor_half_width) < self.stop_distance:
+            if straight_blocked(points, self.clearances, 0.0):
                 self._abort('blocked_front')
                 return
             speed = straight_speed(self._odom_motion().distance, self._target, self.limits)
             self._send(speed, 0.0)
         else:
-            if nearest_obstacle(points) < self.rotation_clearance - 0.1:
+            if rotation_blocked(points, self.clearances, rotating=True):
                 self._abort('blocked_around')
                 return
             speed = rotation_speed(abs(self._turned), self._target, self.limits)
@@ -200,11 +212,11 @@ class OdomCalibratorNode(Node):
         self.get_logger().info(f'{self._kind}: odom {trial.odom:.4f}, scan {trial.measured:.4f}, '
                                f'ratio {trial.ratio:.4f}, rmse {trial.rmse:.4f}, inliers {trial.inlier_ratio:.2f}')
 
-    def _abort(self, reason: str) -> None:
+    def _abort(self, reason: str, detail: str = '') -> None:
         self._send(0.0, 0.0)
         self._phase = 'idle'
         self._message = reason
-        self.get_logger().warn(f'시험을 멈췄습니다: {reason}')
+        self.get_logger().warn(f'시험을 멈췄습니다: {reason}' + (f' ({detail})' if detail else ''))
 
     def _send(self, linear: float, angular: float) -> None:
         msg = Twist()
@@ -229,7 +241,9 @@ class OdomCalibratorNode(Node):
                 'scale': dict(self.driver.scale), 'trials': [trial.to_dict() for trial in self.trials],
                 'proposal': {'linear': linear.__dict__ if linear else None,
                              'angular': angular.__dict__ if angular else None},
-                'ready': {'scan': self._scan_points is not None, 'odom': self._odom is not None},
+                'ready': {'scan': not scan_is_stale(self._scan_received, time.monotonic(), self.scan_timeout),
+                          'odom': self._odom is not None},
+                'clearance': self.clearances.__dict__,
             }
 
     def command(self, name: str, body: Dict[str, object]) -> Dict[str, object]:
@@ -259,8 +273,10 @@ class OdomCalibratorNode(Node):
         with self._lock:
             if self._phase != 'idle':
                 return {'success': False, 'message': 'busy'}
-            if self._odom is None or self._scan_points is None:
-                return {'success': False, 'message': 'no_scan' if self._scan_points is None else 'no_odom'}
+            if scan_is_stale(self._scan_received, time.monotonic(), self.scan_timeout):
+                return {'success': False, 'message': 'no_scan'}
+            if self._odom is None:
+                return {'success': False, 'message': 'no_odom'}
             try:
                 if kind == STRAIGHT:
                     self._target = min(3.0, max(0.5, float(body.get('distance', 1.0))))

@@ -14,13 +14,23 @@
 
 ## 실행
 
-API 가 화면을 열 때 `ros2 run tetra_odom_calibration calibrator --ros-args -p scan_topic:=<lidar_topic_name> -p http_port:=8092` 로 띄우고 떠날 때 끈다.
+API 가 화면을 열 때 `ros2 run tetra_odom_calibration calibrator --ros-args -p scan_topic:=<lidar_topic_name> -p http_port:=8092 -p footprint:="<외곽>"` 로 띄우고 떠날 때 끈다.
+`footprint` 는 API 가 기동 때 Nav2(없으면 모델 navigation_*.yaml)에서 읽어 둔 지금 외곽(짐·로봇팔로 키웠으면 키운 것)이다 (Nav2 문자열 `"[[x, y], ...]"`).
 127.0.0.1 HTTP: `GET /status`, `POST /straight {distance}`, `/rotation {turns, direction: ccw|cw}`, `/stop`, `/apply {linear, angular}`, `/restore-default`, `/clear`.
 
 ## 안전
 
 - 속도는 0.15 m/s, 0.4 rad/s 이고 목표 가까이에서 줄인다 (`motion_plan.py`). `cmd_vel_manual`(조그와 같은 입력)로 보낸다.
-- 직진: 출발 전 폭 0.7 m 통로에 (거리 + 0.45 m) 이상 비어 있어야 하고, 가는 중 앞 0.45 m 안에 뭔가 들어오면 멈춘다. 회전: 둘레 0.45 m.
+- 안전 거리는 모델 외곽(`footprint`)에서 구한다 (`motion_plan.footprint_clearances`). 외곽을 못 받으면 가장 큰 H 외곽으로 본다.
+  예전에는 모든 모델에 원점 기준 고정값(앞 0.45 m, 통로 반폭 0.35 m, 회전 0.45 m)을 써서 H 는 범퍼 1.6 cm 앞에서야 섰고,
+  옆 0.35~0.43 m 물체를 통로 밖으로 봤고, 제자리 회전 때 꼭짓점(H 0.66 m, MH 0.49 m, M 뒤 0.465 m)이 그리는 원을 보지 않았다.
+  - 직진: 통로 반폭 = 가장 넓은 옆 + `footprint_margin`(0.10 m). 출발 전 앞 끝에서 (거리 + `stop_margin` 0.25 m) 이상 비어 있어야 하고,
+    가는 중 앞 끝 + 0.25 m 안에 뭔가 들어오면 멈춘다.
+  - 회전: 꼭짓점이 그리는 원 + 0.10 m 안이 비어 있어야 시작하고, 도는 중에는 원 + 0.05 m 안에 들어오면 멈춘다.
+  - 값 (base 원점 기준 앞 / 통로 반폭 / 회전 시작): H 0.684 / 0.534 / 0.765, MH 0.65 / 0.39 / 0.594, M 0.470 / 0.345 / 0.565, S·SM·EDU 0.417 / 0.315 / 0.484.
+    `GET /status` 의 `clearance` 로 볼 수 있다.
+- 주행 중 마지막 스캔이 `scan_timeout`(0.3 s)보다 오래되면 바로 0 속도로 멈춘다 (`no_scan`). 예전에는 라이다가 멈춰도 마지막 스캔으로 판단해 최대 3 m 를 눈을 감고 갔다.
+  시작할 때도 스캔이 그보다 오래됐으면 거절한다.
 - 화면이 상태를 5초 넘게 묻지 않으면 바퀴를 세운다 (화면 닫힘·네트워크 끊김). 노드가 죽으면 드라이버의 명령 시간 초과(0.5 초)가 세운다.
 - 이동·도킹·태스크·탐사·충전 중에는 API 가 시작을 거부한다.
 
@@ -33,6 +43,6 @@ API 가 화면을 열 때 `ros2 run tetra_odom_calibration calibrator --ros-args
 
 ## 확인
 
-- `python3 -m pytest test` (가상 방 스캔으로 직진 3%·두 바퀴 회전 2% 오차를 찾는지).
+- `python3 -m pytest test` (가상 방 스캔으로 직진 3%·두 바퀴 회전 2% 오차를 찾는지, 모델별 안전 거리·스캔 끊김은 `test_motion_safety.py`).
 - 2026-11-19 가상 로봇(다른 ROS 도메인, 오도메트리 직진 0.97·회전 1.02 배): 직진 1.0304(정답 1.0309), 회전 0.9804(정답 0.9804), 적용 뒤 회전 1.0000.
 - 실기 시험은 아직이다.

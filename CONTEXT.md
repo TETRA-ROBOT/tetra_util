@@ -11,7 +11,7 @@
 | `tetra_camera_calibration` | 웹관제 관리자 화면의 카메라 캘리브레이션 계산 노드 (체커보드 → set_camera_info). 화면을 열 때만 API 가 띄운다 | 로컬 HTTP 127.0.0.1:8091, Service client: `/camera/set_camera_info` |
 | `tetra_relocalization` | AMCL 이 위치를 잃으면 스캔을 지도에 맞춰 찾은 자세로 바로잡는다 (모델별 2D 내비게이션 런치가 `auto_relocalization_launch.py` 로 띄움). 근거·문턱값은 패키지 README | Pub: `/initialpose`, `~/scan_match_ratio`, `~/event`<br>Srv client: `/request_nomotion_update`, `/amcl/get_state` |
 | `tetra_imu_gate` | 바퀴(`odom`)가 0.5 초 넘게 서 있으면 `imu/data` 를 `imu/data_gated` 로 넘기지 않아 EKF 방향이 자이로 영점 오차로 흐르지 않게 한다. 오도메트리가 끊기면 막지 않는다. M 브링업만 씀 (`ekf_m.yaml` imu0). 근거는 `tetra_imu_gate/gate.py` | Sub: `odom`, `imu/data`<br>Pub: `imu/data_gated`, `~/imu_blocked` |
-| `tetra_odom_calibration` | 웹관제 관리자 화면의 바퀴 오도메트리 보정. 천천히 직진·회전시키고 스캔 맞춤으로 실제 이동량을 재 바퀴 드라이버 `odom_linear_scale`·`odom_angular_scale` 을 제안·적용한다. 화면을 열 때만 API 가 띄운다 (README) | 로컬 HTTP 127.0.0.1:8092, Pub: `cmd_vel_manual`, Param client: `/tetra_wheel_driver` |
+| `tetra_odom_calibration` | 웹관제 관리자 화면의 바퀴 오도메트리 보정. 천천히 직진·회전시키고 스캔 맞춤으로 실제 이동량을 재 바퀴 드라이버 `odom_linear_scale`·`odom_angular_scale` 을 제안·적용한다. 화면을 열 때만 API 가 띄운다 (README). 안전 거리는 API 가 넘기는 모델 외곽(`footprint`)에서 구하고, 주행 중 스캔이 0.3 s 넘게 끊기면 멈춘다 | 로컬 HTTP 127.0.0.1:8092, Pub: `cmd_vel_manual`, Param client: `/tetra_wheel_driver` |
 | `tetra_grid_mapper` | 3D SLAM(Cartographer 3D, LIO-SAM)이 낸 map→odom 으로 2D 라이다 스캔을 쌓아 2D `/map`(래치)을 낸다 (mapping with known poses). 계산은 `src/log_odds_grid.cpp`(순수, `test/test_log_odds_grid.cpp`). 서 있는 동안은 2 초에 한 번만 넣어 지나간 사람 자국이 굳지 않게 한다. 관제 3D 매핑 엔진 런치가 띄운다 | Sub: `scan_topic`(H·MH `/scan_merge`), TF map→스캔 프레임<br>Pub: `/map` |
 | `etc` | README 용 로봇 GIF(`img/m.gif`, `img/s.gif`). 예전 `sh/` 스크립트는 2026-08-28 에 지웠다 (333dc7c) | 이미지 |
 
