@@ -70,7 +70,7 @@ bool TetraChargingDock::searchForTag()
 // 태그가 보이는 주기마다 부른다. 지나가며 한 프레임 스친 것은 믿지 않고, 멈춘 채로 표본이 모일 때(staging 추정과 같은 기준)만
 // 확인으로 본다 (실기 M 2026-11-10: Nav2 로 도는 중 스친 검출로 탐색이 꺼져 태그를 못 찾았다). 확인하면 탐색을 멈추고,
 // staging 때 yaw 를 못 구했으면 지금 구한 값으로 고정한다
-bool TetraChargingDock::confirmTagSeen(const std::string & frame)
+bool TetraChargingDock::confirmTagSeen(const std::string & frame, const std::string & tag_frame)
 {
   // 탐색도 yaw 고정도 끈 설정은 예전처럼 확인 없이 바로 접근한다 (TagSearchState::needsConfirmation)
   if (!tag_search_.needsConfirmation(search_cmd_pub_ != nullptr, lock_dock_yaw_to_staging_)) {
@@ -80,7 +80,7 @@ bool TetraChargingDock::confirmTagSeen(const std::string & frame)
     search_cmd_pub_->publish(geometry_msgs::msg::Twist());
   }
   TagDockEstimate estimate;
-  if (!estimateDockFromTag(frame, estimate)) {
+  if (!estimateDockFromTag(frame, tag_frame, estimate)) {
     return false;
   }
   if (tag_search_.active()) {

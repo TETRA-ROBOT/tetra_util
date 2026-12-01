@@ -68,6 +68,10 @@
      태그 값(0.30 m 부터 횡 오차 고정)이면 남는 횡 오차 1~2.5 cm 로 충전 단자 가장자리에 붙었다 (실기 2026-11-19).
      도크에 붙은 상태에서는 홈을 못 볼 수 있어, 언도킹 판단은 마지막 마커를 odom 에 기억한 값(undock_lidar_distance)으로 한다.
      Nav2 기본 검출 토픽(detected_dock_pose)은 쓰지 않는다: SimpleChargingDock 이 그 토픽을 받으면 태그 모드 검출을 덮어쓴다
+     어느 태그를 볼지(src/tag_dock_estimate.cpp dockTagFrame, 계산은 src/tag_select.cpp): dock id(마커 번호)가 있으면 그 태그만 본다.
+     getStagingPose 는 id 를 받지 않고 검출 목표는 id 가 비어 있어, 그때는 최근 보인 태그 중 목표 도크 자세에 가장 가까운 것을 골라
+     그 도킹 동안(재시도 포함) 계속 쓴다. 예전에는 staging 추정·멈춰서 확인·yaw 고정이 마지막 검출의 첫 태그를 써서 충전기 두 대가
+     나란히 있거나 다른 태그가 보이면 staging 축이 다른 태그에서 나왔다. 언도킹(isTagCloseAhead)은 최근 보인 태그 중 하나라도 카메라 바로 앞이면 붙은 것으로 본다
               │
               ▼
   [ 3단계: 충전 패드 접촉 및 충전 전류 감지 ] (tetra_power_driver)
@@ -90,7 +94,8 @@
 
 - 계산만 하는 코드는 ROS 없이 테스트한다: `src/tag_search_plan.cpp`(탐색 단계·가운데 맞추기·탐색 상태),
   `include/tetra_docking/dock_geometry.hpp`(태그 → 도크 오프셋 회전), `src/tag_view.cpp`(영상 투영·표본 평균),
-  `src/direct_staging_plan.cpp`(staging 직접 주행의 회전·직진·회전, 충돌 검사 표본).
+  `src/direct_staging_plan.cpp`(staging 직접 주행의 회전·직진·회전, 충돌 검사 표본), `src/tag_select.cpp`(도킹할 태그 고르기),
+  `src/pocket_detection.cpp`(리프트 포트 검출·진입 여유·스캔 끊김).
   `colcon test --packages-select tetra_docking` (`test/`, ament_cmake_gtest).
 - 로봇에 명령을 내거나 TF 를 읽는 쪽은 `tag_search.cpp`, `refined_pose.cpp`, `tag_dock_estimate.cpp`, `tag_staging.cpp`, `direct_staging.cpp` 다.
   새 계산을 넣을 때는 위 순수 함수 쪽에 두고 테스트를 붙인다.

@@ -67,6 +67,7 @@ add_library(tetra_docking_plugins SHARED
   src/contact_stop.cpp
   src/lift_pocket.cpp
   src/pocket_detection.cpp
+  src/tag_select.cpp
 )
 
 ament_target_dependencies(tetra_docking_plugins ${dependencies})
@@ -114,6 +115,8 @@ if(BUILD_TESTING)
   # 리프트 포트(ㄷ 자) 라이다 검출·진입 여유 판정
   ament_add_gtest(test_pocket_detection test/test_pocket_detection.cpp src/pocket_detection.cpp)
   ament_target_dependencies(test_pocket_detection angles)
+  # 도킹할 태그 고르기 (요청 번호·등록 위치에 가장 가까운 태그·최근 검출)
+  ament_add_gtest(test_tag_select test/test_tag_select.cpp src/tag_select.cpp)
 endif()
 
 ament_export_include_directories(include)

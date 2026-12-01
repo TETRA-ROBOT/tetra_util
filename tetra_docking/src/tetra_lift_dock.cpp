@@ -74,9 +74,11 @@ bool TetraLiftDock::getRefinedPose(geometry_msgs::msg::PoseStamped & pose, std::
   if (pocket_mode_) {
     return refineFromPocket(pose);
   }
+  // 리프트 목표는 항상 마커 번호(dock id)로 온다. 비었을 때만 마지막 검출 태그를 쓴다 (구독 스레드가 쓰므로 한 번만 읽는다)
   std::string target_frame = marker_family_ + id;
-  if (id.empty() && latest_detected_tag_id_ >= 0) {
-    target_frame = marker_family_ + std::to_string(latest_detected_tag_id_);
+  const int latest_tag = latest_detected_tag_id_.load();
+  if (id.empty() && latest_tag >= 0) {
+    target_frame = marker_family_ + std::to_string(latest_tag);
   }
 
   if (tf2_buffer_->canTransform(pose.header.frame_id, target_frame, tf2::TimePointZero)) {

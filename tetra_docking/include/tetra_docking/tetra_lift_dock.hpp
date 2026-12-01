@@ -19,6 +19,7 @@
 #include "interfaces/srv/conveyor_auto_movement.hpp"
 #include "tetra_docking/pocket_detection.hpp"
 
+#include <atomic>
 #include <mutex>
 
 namespace tetra_docking
@@ -94,9 +95,10 @@ protected:
   int lift_action_mode_; // 보드 CN 코드. 1 = 싣기(올림), 0 = 내리기(내림). H 는 2 = 최대 높이
   bool lift_executed_;
   int current_conveyor_sensor_;
-  int latest_detected_tag_id_;
+  // 구독 콜백 스레드가 쓰고 도킹 액션 스레드가 읽는다
+  std::atomic<int> latest_detected_tag_id_;
   geometry_msgs::msg::PoseStamped latest_tag_pose_;
-  bool tag_detected_;
+  std::atomic<bool> tag_detected_;
 };
 
 }  // namespace tetra_docking

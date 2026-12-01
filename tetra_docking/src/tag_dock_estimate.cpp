@@ -1,5 +1,5 @@
 // 태그 검출을 잠깐 모아 도크 자세를 추정한다. 태그 정렬 staging(tag_staging.cpp)과 접근 전 멈춰서 확인(tag_search.cpp)이 쓴다.
-// tag_staging.cpp 에서 옮겨 왔다
+// 어느 태그를 볼지도 여기서 정한다 (dockTagFrame, 계산은 tag_select.cpp). tag_staging.cpp 에서 옮겨 왔다
 #include "tetra_docking/tetra_charging_dock.hpp"
 #include "tetra_docking/dock_geometry.hpp"
 
@@ -18,10 +18,50 @@ constexpr double kMaxSampleSpreadXy = 0.08;
 constexpr double kMaxSampleSpreadYaw = 0.12;
 }  // namespace
 
-// 카메라 주기(15 Hz)로 새 태그 TF 가 오는 것을 sample_time 동안 모은다. 액션 스레드에서 불리므로 잠깐 기다려도 된다
-bool TetraChargingDock::estimateDockFromTag(const std::string & frame, TagDockEstimate & estimate)
+// 이번 도킹에 쓸 태그 프레임. dock id(마커 번호)가 있으면 그 태그만 본다. 없으면(검출 목표) 이번 도킹에서 고른 태그,
+// 아직 안 골랐으면 reference(목표 도크 자세)에 가장 가까운 태그를 골라 이 도킹 동안 계속 쓴다. 고를 태그가 없으면 빈 문자열
+std::string TetraChargingDock::dockTagFrame(
+  const std::string & id, const geometry_msgs::msg::PoseStamped & reference)
 {
-  const std::string tag_frame = tagFrameFor("");
+  if (!id.empty()) {
+    return marker_family_ + id;
+  }
+  int tag = session_tag_id_.load();
+  if (tag < 0) {
+    tag = closestVisibleTag(reference);
+    if (tag >= 0) {
+      session_tag_id_.store(tag);
+      RCLCPP_INFO(node_->get_logger(), "Docking to tag %d (nearest to the goal dock pose)", tag);
+    }
+  }
+  return tag < 0 ? std::string() : marker_family_ + std::to_string(tag);
+}
+
+// 최근(tag_staging_max_age)에 보인 태그마다 도크 위치를 구해 reference 에 가장 가까운 번호를 돌려준다. 없으면 -1
+int TetraChargingDock::closestVisibleTag(const geometry_msgs::msg::PoseStamped & reference)
+{
+  const auto oldest = node_->now() - rclcpp::Duration::from_seconds(tag_staging_max_age_);
+  std::vector<TagDockCandidate> candidates;
+  for (const int id : recent_tags_.seenSince(oldest.nanoseconds())) {
+    try {
+      const auto fixed_to_tag = tf2_buffer_->lookupTransform(
+        reference.header.frame_id, marker_family_ + std::to_string(id), tf2::TimePointZero);
+      const DockSample dock = dockSampleFromTag(fixed_to_tag.transform);
+      candidates.push_back({id, dock.x, dock.y});
+    } catch (const tf2::TransformException & ex) {
+      RCLCPP_DEBUG(node_->get_logger(), "Tag %d not usable for choosing the dock: %s", id, ex.what());
+    }
+  }
+  return closestDockTag(candidates, reference.pose.position.x, reference.pose.position.y);
+}
+
+// 카메라 주기(15 Hz)로 새 태그 TF 가 오는 것을 sample_time 동안 모은다. 액션 스레드에서 불리므로 잠깐 기다려도 된다
+bool TetraChargingDock::estimateDockFromTag(
+  const std::string & frame, const std::string & tag_frame, TagDockEstimate & estimate)
+{
+  if (tag_frame.empty()) {
+    return false;
+  }
   std::vector<DockSample> samples;
   double height_sum = 0.0;
   rclcpp::Time last_stamp(0, 0, RCL_ROS_TIME);

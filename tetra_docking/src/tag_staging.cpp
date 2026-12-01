@@ -86,9 +86,10 @@ geometry_msgs::msg::PoseStamped TetraChargingDock::getStagingPose(
     // 첫 시도에서 이미 확인한 태그라 재시도는 확인·탐색 없이 바로 접근한다. 고정 yaw 도 첫 시도 값을 이어 쓴다
     tag_search_.markSeen();
   } else {
-    // 새 도킹: 지난 도킹의 탐색 상태·고정 yaw 를 쓰지 않는다
+    // 새 도킹: 지난 도킹의 탐색 상태·고정 yaw·고른 태그를 쓰지 않는다
     resetTagSearch();
     locked_yaw_valid_ = false;
+    session_tag_id_.store(-1);
   }
   // 라이다 모드는 등록된 도크 자세 + staging_x_offset 에서 시작한다. 홈은 1 m 넘으면 잘 안 보여 태그 staging 처럼 멀리서 축을 잡지 못한다
   if (!tag_staging_ || lidar_mode_) {
@@ -98,8 +99,14 @@ geometry_msgs::msg::PoseStamped TetraChargingDock::getStagingPose(
   // staging 에 되돌아가는 것도 이 자세라, 처음부터 끝까지 AMCL(map) 을 거치지 않는다
   const std::string & staging_frame = direct_staging_.enabled ?
     direct_staging_.frame : (tag_staging_frame_.empty() ? frame : tag_staging_frame_);
+  // getStagingPose 는 dock id 를 받지 않는다. 보이는 태그 중 목표 도크 자세에 가장 가까운 것으로 staging 을 구한다
+  // (재시도는 첫 시도에서 고른 태그를 그대로 쓴다)
+  geometry_msgs::msg::PoseStamped goal_dock;
+  goal_dock.header.frame_id = frame;
+  goal_dock.pose = pose;
+  const std::string tag_frame = dockTagFrame("", goal_dock);
   TagDockEstimate estimate;
-  if (!estimateDockFromTag(staging_frame, estimate)) {
+  if (!estimateDockFromTag(staging_frame, tag_frame, estimate)) {
     RCLCPP_WARN(node_->get_logger(), "Tag staging unavailable, staging from the goal dock pose");
     return SimpleChargingDock::getStagingPose(pose, frame);
   }

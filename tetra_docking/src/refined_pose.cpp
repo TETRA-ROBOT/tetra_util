@@ -10,9 +10,11 @@ namespace tetra_docking
 // apriltag 노드는 태그 자세를 카메라 광학 프레임 기준 TF 로만 낸다. 태그 프레임은 z 가 카메라 쪽을 향해
 // 그대로 쓰면 도크 yaw 가 90도 틀어지므로, 검출 시각을 붙인 PoseStamped 로 바꿔 SimpleChargingDock 보정을 거친다.
 // TF 버퍼의 마지막 값은 태그가 사라져도 남아 있어, 검출 시각을 그대로 두어야 external_detection_timeout 이 걸린다
-void TetraChargingDock::updateDetectionFromTagTf(const std::string & id)
+void TetraChargingDock::updateDetectionFromTagTf(const std::string & tag_frame)
 {
-  const std::string tag_frame = tagFrameFor(id);
+  if (tag_frame.empty()) {
+    return;
+  }
   try {
     if (!tf2_buffer_->canTransform(camera_frame_, tag_frame, tf2::TimePointZero)) {
       return;
@@ -46,9 +48,9 @@ bool TetraChargingDock::getRefinedPose(geometry_msgs::msg::PoseStamped & pose, s
     return refineFromTagDetection(pose, id);
   }
 
-  std::string target_frame = tagFrameFor(id);
+  const std::string target_frame = dockTagFrame(id, pose);
 
-  if (tf2_buffer_->canTransform(pose.header.frame_id, target_frame, tf2::TimePointZero)) {
+  if (!target_frame.empty() && tf2_buffer_->canTransform(pose.header.frame_id, target_frame, tf2::TimePointZero)) {
     try {
       auto tf = tf2_buffer_->lookupTransform(pose.header.frame_id, target_frame, tf2::TimePointZero);
       pose.header.stamp = tf.header.stamp;
@@ -74,7 +76,9 @@ bool TetraChargingDock::getRefinedPose(geometry_msgs::msg::PoseStamped & pose, s
 // 1)·2) 는 태그 탐색이나 yaw 고정을 켠 설정만 거친다 (2026-11-18 부터 M·MH·EDU·SM 탐색 켬). 둘 다 끄면 바로 3) 으로 간다
 bool TetraChargingDock::refineFromTagDetection(geometry_msgs::msg::PoseStamped & pose, const std::string & id)
 {
-  updateDetectionFromTagTf(id);
+  // 확인(confirmTagSeen)·검출이 모두 같은 태그를 보게 한 번만 고른다. 예전 확인은 dock id 와 상관없이 마지막 검출의 첫 태그를 봤다
+  const std::string tag_frame = dockTagFrame(id, pose);
+  updateDetectionFromTagTf(tag_frame);
   // 기본 구현은 시간 초과면 경고만 찍고 false 를 돌려준다. 그 전에 최신 검출인지 직접 보고 근접 구간만 마저 간다
   const bool fresh = detected_dock_pose_.header.frame_id.size() > 0 &&
     node_->now() - rclcpp::Time(detected_dock_pose_.header.stamp) <=
@@ -84,7 +88,7 @@ bool TetraChargingDock::refineFromTagDetection(geometry_msgs::msg::PoseStamped &
     if (centerOnTag()) {
       return false;
     }
-    if (!confirmTagSeen(pose.header.frame_id)) {
+    if (!confirmTagSeen(pose.header.frame_id, tag_frame)) {
       searchForTag();
       return false;
     }

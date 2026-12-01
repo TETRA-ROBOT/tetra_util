@@ -13,8 +13,6 @@ TetraChargingDock::TetraChargingDock()
   camera_frame_("camera"),
   docking_status_topic_("docking_status"),
   contact_status_val_(2),
-  latest_detected_tag_id_(-1),
-  tag_detected_(false),
   current_docking_status_(0),
   tag_tf_as_detection_(false),
   charge_requires_contact_(false),
@@ -138,39 +136,41 @@ void TetraChargingDock::dockingStatusCallback(const std_msgs::msg::Int32::Shared
 
 void TetraChargingDock::apriltagCallback(const apriltag_msgs::msg::AprilTagDetectionArray::SharedPtr msg)
 {
-  if (!msg->detections.empty()) {
-    latest_detected_tag_id_ = msg->detections[0].id;
-    tag_detected_ = true;
+  std::vector<int> ids;
+  ids.reserve(msg->detections.size());
+  for (const auto & detection : msg->detections) {
+    ids.push_back(detection.id);
   }
+  recent_tags_.record(ids, node_->now().nanoseconds());
 }
 
-std::string TetraChargingDock::tagFrameFor(const std::string & id) const
-{
-  if (id.empty() && latest_detected_tag_id_ >= 0) {
-    return marker_family_ + std::to_string(latest_detected_tag_id_);
-  }
-  return marker_family_ + id;
-}
-
-// 카메라 광학 프레임은 z 가 정면, x 가 오른쪽이다. 태그 TF 는 사라져도 버퍼에 남으므로 시각으로 최신 여부를 본다
+// 카메라 광학 프레임은 z 가 정면, x 가 오른쪽이다. 태그 TF 는 사라져도 버퍼에 남으므로 시각으로 최신 여부를 본다.
+// 언도킹은 dock id 를 모른다. 예전에는 마지막 검출의 첫 태그만 봐서 옆 충전기 태그가 먼저 오면 붙어 있어도 아니라고 했다.
+// 최근에 보인 태그 중 하나라도 카메라 바로 앞에 있으면 붙은 것으로 본다
 bool TetraChargingDock::isTagCloseAhead()
 {
-  const std::string tag_frame = tagFrameFor("");
-  try {
-    if (!tf2_buffer_->canTransform(camera_frame_, tag_frame, tf2::TimePointZero)) {
-      return false;
+  const auto max_age = rclcpp::Duration::from_seconds(0.5);
+  const auto now = node_->now();
+  for (const int id : recent_tags_.seenSince((now - max_age).nanoseconds())) {
+    const std::string tag_frame = marker_family_ + std::to_string(id);
+    try {
+      if (!tf2_buffer_->canTransform(camera_frame_, tag_frame, tf2::TimePointZero)) {
+        continue;
+      }
+      auto tf = tf2_buffer_->lookupTransform(camera_frame_, tag_frame, tf2::TimePointZero);
+      if (now - rclcpp::Time(tf.header.stamp) > max_age) {
+        continue;
+      }
+      const double forward = tf.transform.translation.z;
+      const double lateral = tf.transform.translation.x;
+      if (forward > 0.0 && forward <= undock_tag_distance_ && std::abs(lateral) <= undock_tag_lateral_) {
+        return true;
+      }
+    } catch (const tf2::TransformException & ex) {
+      RCLCPP_WARN(node_->get_logger(), "TF lookup failed for tag %s: %s", tag_frame.c_str(), ex.what());
     }
-    auto tf = tf2_buffer_->lookupTransform(camera_frame_, tag_frame, tf2::TimePointZero);
-    if (node_->now() - rclcpp::Time(tf.header.stamp) > rclcpp::Duration::from_seconds(0.5)) {
-      return false;
-    }
-    const double forward = tf.transform.translation.z;
-    const double lateral = tf.transform.translation.x;
-    return forward > 0.0 && forward <= undock_tag_distance_ && std::abs(lateral) <= undock_tag_lateral_;
-  } catch (const tf2::TransformException & ex) {
-    RCLCPP_WARN(node_->get_logger(), "TF lookup failed for tag %s: %s", tag_frame.c_str(), ex.what());
-    return false;
   }
+  return false;
 }
 
 // 예전에는 접점이 붙을 때 EKF 를 고정 map 좌표(home_x, home_y)로 리셋했다. 도크 위치는 지도마다 달라

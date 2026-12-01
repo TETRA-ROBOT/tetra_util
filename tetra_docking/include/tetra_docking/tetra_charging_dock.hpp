@@ -28,6 +28,7 @@
 #include "tetra_docking/tag_view.hpp"
 #include "tetra_docking/tag_search_plan.hpp"
 #include "tetra_docking/direct_staging_plan.hpp"
+#include "tetra_docking/tag_select.hpp"
 
 namespace tetra_docking
 {
@@ -53,8 +54,10 @@ public:
 protected:
   void dockingStatusCallback(const std_msgs::msg::Int32::SharedPtr msg);
   void apriltagCallback(const apriltag_msgs::msg::AprilTagDetectionArray::SharedPtr msg);
-  std::string tagFrameFor(const std::string & id) const;
-  void updateDetectionFromTagTf(const std::string & id);
+  // 이번 도킹에 쓸 태그 (tag_select.cpp, tag_dock_estimate.cpp). 비어 있으면 고를 태그가 없다
+  std::string dockTagFrame(const std::string & id, const geometry_msgs::msg::PoseStamped & reference);
+  int closestVisibleTag(const geometry_msgs::msg::PoseStamped & reference);
+  void updateDetectionFromTagTf(const std::string & tag_frame);
   // 접근 중 도크 자세 (refined_pose.cpp)
   bool refineFromTagDetection(geometry_msgs::msg::PoseStamped & pose, const std::string & id);
   bool approachDetectedDock(geometry_msgs::msg::PoseStamped & pose, const std::string & id);
@@ -90,7 +93,7 @@ protected:
   void configureTagStaging(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name);
   void cameraInfoCallback(const sensor_msgs::msg::CameraInfo::SharedPtr msg);
   bool isUndockRequest(const geometry_msgs::msg::Pose & pose, const std::string & frame);
-  bool estimateDockFromTag(const std::string & frame, TagDockEstimate & estimate);
+  bool estimateDockFromTag(const std::string & frame, const std::string & tag_frame, TagDockEstimate & estimate);
   bool collectTagSample(
     const std::string & frame, const std::string & tag_frame, rclcpp::Time & last_stamp,
     std::vector<DockSample> & samples, double & height_sum);
@@ -169,7 +172,7 @@ protected:
   void configureTagSearch(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name);
   void resetTagSearch();
   bool searchForTag();
-  bool confirmTagSeen(const std::string & frame);
+  bool confirmTagSeen(const std::string & frame, const std::string & tag_frame);
   bool centerOnTag();
   rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr search_cmd_pub_;
   double tag_search_angle_{0.0};
@@ -203,9 +206,10 @@ protected:
   std::string camera_frame_;
   std::string docking_status_topic_;
   int contact_status_val_;
-  int latest_detected_tag_id_;
-  geometry_msgs::msg::PoseStamped latest_tag_pose_;
-  bool tag_detected_;
+  // 최근 검출된 태그 번호 (구독 스레드가 쓰고 액션 스레드가 읽는다, 안에서 잠근다)
+  RecentTagIds recent_tags_;
+  // 이번 도킹에서 고른 태그 번호 (-1 이면 아직 없음). dock id 가 빈 목표에서 staging·확인·접근이 같은 태그를 보게 한다
+  std::atomic<int> session_tag_id_{-1};
   // 구독 콜백과 도킹 액션 스레드가 같이 읽고 쓴다
   std::atomic<int> current_docking_status_;
   bool tag_tf_as_detection_;
