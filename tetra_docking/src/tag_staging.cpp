@@ -79,9 +79,17 @@ geometry_msgs::msg::PoseStamped TetraChargingDock::getStagingPose(
   if (isUndockRequest(pose, frame)) {
     return SimpleChargingDock::getStagingPose(pose, frame);
   }
-  // 새 도킹: 지난 도킹의 탐색 상태·고정 yaw 를 쓰지 않는다
-  resetTagSearch();
-  locked_yaw_valid_ = false;
+  if (isRetryingApproach()) {
+    // 재시도(resetApproach): 도킹 서버는 초기 인식 없이 바로 접근(approachDock)으로 들어가 getRefinedPose 가 false 면
+    // 그 자리에서 검출 실패(904)로 끝낸다. 예전처럼 탐색 상태를 지우면 가운데 맞추기·확인·탐색이 false 를 내, 재시도가
+    // 시작하자마자 실패하고 실제 이유(충돌 905 등) 대신 904 가 남았다 (실기 MH 2026-12-01 07:25, 08:56).
+    // 첫 시도에서 이미 확인한 태그라 재시도는 확인·탐색 없이 바로 접근한다. 고정 yaw 도 첫 시도 값을 이어 쓴다
+    tag_search_.markSeen();
+  } else {
+    // 새 도킹: 지난 도킹의 탐색 상태·고정 yaw 를 쓰지 않는다
+    resetTagSearch();
+    locked_yaw_valid_ = false;
+  }
   // 라이다 모드는 등록된 도크 자세 + staging_x_offset 에서 시작한다. 홈은 1 m 넘으면 잘 안 보여 태그 staging 처럼 멀리서 축을 잡지 못한다
   if (!tag_staging_ || lidar_mode_) {
     return SimpleChargingDock::getStagingPose(pose, frame);
@@ -204,7 +212,7 @@ bool TetraChargingDock::robotOnApproachLine(
       tf2::getYaw(robot.transform.rotation) - (dock.yaw + staging_yaw_offset_));
     const bool on_axis = offset.front > 0.0 && offset.front <= staging_distance + 0.05 &&
       std::abs(offset.lateral) <= tag_staging_skip_lateral_ && std::abs(offset.heading) <= tag_staging_skip_yaw_;
-    // 재시도는 접근 전 가운데 맞추기·탐색이 다시 돌므로 탐색 각도 안의 heading 이면 된다
+    // 재시도는 가운데 맞추기 없이 바로 접근한다. 여기까지 왔으면 방금 이 자리에서 태그를 추정했으므로(시야 안) 탐색 각도 안의 heading 이면 된다
     const bool retry_here = !on_axis && isRetryingApproach() &&
       canRetryInPlace(offset, staging_distance, std::max(tag_search_angle_, tag_staging_skip_yaw_));
     if (!on_axis && !retry_here) {

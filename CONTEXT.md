@@ -54,6 +54,9 @@
    다시 안 보이면 멈춘다 (decideLostTag, src/refined_pose.cpp). 그래도 실패하면 docking_server max_retries(1)로 staging 부터 한 번 더
      (재시도 때 로봇이 staging 보다 0.15 m 안쪽으로 조금 멀리 서 있으면 Jazzy 전진 복귀가 반 바퀴를 돌아 30 초를 넘기므로
      그 자리에서 다시 접근한다: canRetryInPlace, src/tag_staging.cpp)
+     재시도는 Jazzy 가 초기 인식 없이 바로 approachDock 으로 들어가 getRefinedPose 가 false 면 곧바로 904 로 끝내므로,
+     재시도 때 getStagingPose 는 탐색 상태를 지우지 않고 '확인함'으로 둔다 (가운데 맞추기·확인·탐색 없이 바로 접근, 고정 yaw 도 이어 씀).
+     예전에는 지워서 재시도가 시작하자마자 904 로 끝나고 실제 이유(충돌 905 등)가 가려졌다 (실기 MH 2026-12-01)
      매 주기의 순서(가운데 맞추기 → 멈춰서 확인 → 못 보면 탐색 → 정밀 접근)는 src/refined_pose.cpp refineFromTagDetection 에 있다.
      탐색도 yaw 고정도 끈 모델(EDU, MH, SM)은 확인 없이 바로 접근한다 (TagSearchState::needsConfirmation, 테스트로 고정)
      후진 도킹(M, staging_yaw_offset pi): bumper_mask 8(뒤)·undock_bumper_mask 1(앞), tag staging 의 축 판정·태그 시야 계산도 후진을 따른다
