@@ -13,7 +13,7 @@ find_package(sensor_msgs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
 
-add_library(log_odds_grid STATIC src/log_odds_grid.cpp)
+add_library(log_odds_grid STATIC src/log_odds_grid.cpp src/pose_jump.cpp)
 target_include_directories(log_odds_grid PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 set_target_properties(log_odds_grid PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -28,6 +28,8 @@ if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(test_log_odds_grid test/test_log_odds_grid.cpp)
   target_link_libraries(test_log_odds_grid log_odds_grid)
+  ament_add_gtest(test_pose_jump test/test_pose_jump.cpp)
+  target_link_libraries(test_pose_jump log_odds_grid)
 endif()
 
 ament_package()

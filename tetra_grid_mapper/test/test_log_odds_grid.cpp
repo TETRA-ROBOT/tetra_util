@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include <cmath>
+
 #include "tetra_grid_mapper/log_odds_grid.hpp"
 
 using tetra_grid_mapper::GridParams;
@@ -40,4 +42,24 @@ TEST(LogOddsGrid, PassingPersonIsClearedAgain)
   for (int i = 0; i < 3; ++i) {grid.insertRay(0.0, 0.0, 1.0, 0.0, true);}
   for (int i = 0; i < 10; ++i) {grid.insertRay(0.0, 0.0, 3.0, 0.0, true);}
   EXPECT_LT(grid.occupancyAt(1.01, 0.0), 25);
+}
+
+TEST(LogOddsGrid, FarJumpDoesNotGrowBeyondMaxExtent)
+{
+  GridParams params;
+  params.max_extent = 100.0;
+  LogOddsGrid grid{params};
+  EXPECT_TRUE(grid.insertRay(0.0, 0.0, 2.0, 0.0, true));
+  const int width = grid.width();
+  // SLAM 이 발산해 자세가 5 km 밖으로 튀었다. 예전에는 그곳까지 지도를 늘리다 메모리가 바닥났다
+  EXPECT_FALSE(grid.insertRay(5000.0, 0.0, 5002.0, 0.0, true));
+  EXPECT_FALSE(grid.insertRay(1e12, 1e12, 1e12 + 1.0, 1e12, true));  // int 칸 번호를 넘는 좌표
+  EXPECT_FALSE(grid.insertRay(0.0, 0.0, std::nan(""), 0.0, true));
+  EXPECT_EQ(grid.width(), width);
+  EXPECT_EQ(grid.occupancyAt(1e12, 1e12), -1);
+  // 한도 안에서는 여전히 넓힌다 (여백은 한도에 맞춰 줄인다)
+  EXPECT_TRUE(grid.insertRay(0.0, 0.0, 80.0, 0.0, true));
+  EXPECT_LE(grid.width() * params.resolution, params.max_extent + 1e-9);
+  EXPECT_GT(grid.occupancyAt(80.01, 0.0), 50);
+  EXPECT_FALSE(grid.canContain(-30.0, 0.0, 80.0, 1.0));
 }

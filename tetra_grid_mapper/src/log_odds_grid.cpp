@@ -20,20 +20,57 @@ int LogOddsGrid::cellY(double y) const
   return static_cast<int>(std::floor((y - origin_y_) / params_.resolution));
 }
 
-void LogOddsGrid::ensureContains(double min_x, double min_y, double max_x, double max_y)
+bool LogOddsGrid::canContain(double min_x, double min_y, double max_x, double max_y) const
+{
+  if (!std::isfinite(min_x) || !std::isfinite(min_y) || !std::isfinite(max_x) || !std::isfinite(max_y)) {
+    return false;
+  }
+  if (!empty()) {
+    const double res = params_.resolution;
+    min_x = std::min(min_x, origin_x_);
+    min_y = std::min(min_y, origin_y_);
+    max_x = std::max(max_x, origin_x_ + width_ * res);
+    max_y = std::max(max_y, origin_y_ + height_ * res);
+  }
+  // 칸 경계 맞춤으로 한 칸쯤 더 커질 수 있다
+  const double limit = params_.max_extent - 2.0 * params_.resolution;
+  return max_x - min_x <= limit && max_y - min_y <= limit;
+}
+
+namespace
+{
+// 담아야 할 길이 needed 에 양쪽 여백을 붙이되 한 변이 max_extent 를 넘지 않게 줄인다
+double clippedMargin(double margin, double needed, double max_extent)
+{
+  return std::clamp((max_extent - needed) / 2.0, 0.0, margin);
+}
+}  // namespace
+
+bool LogOddsGrid::ensureContains(double min_x, double min_y, double max_x, double max_y)
 {
   const double res = params_.resolution;
   if (!empty() && min_x >= origin_x_ && min_y >= origin_y_ &&
     max_x < origin_x_ + width_ * res && max_y < origin_y_ + height_ * res)
   {
-    return;
+    return true;
   }
-  const double margin = params_.grow_margin;
+  if (!canContain(min_x, min_y, max_x, max_y)) {
+    return false;
+  }
+  if (!empty()) {
+    min_x = std::min(min_x, origin_x_);
+    min_y = std::min(min_y, origin_y_);
+    max_x = std::max(max_x, origin_x_ + width_ * res);
+    max_y = std::max(max_y, origin_y_ + height_ * res);
+  }
+  const double limit = params_.max_extent - 2.0 * res;
+  const double margin_x = clippedMargin(params_.grow_margin, max_x - min_x, limit);
+  const double margin_y = clippedMargin(params_.grow_margin, max_y - min_y, limit);
   // 칸 경계에 맞춰 원점을 옮겨야 예전 칸이 정수 칸만큼만 밀린다
-  double new_min_x = min_x - margin;
-  double new_min_y = min_y - margin;
-  double new_max_x = max_x + margin;
-  double new_max_y = max_y + margin;
+  double new_min_x = min_x - margin_x;
+  double new_min_y = min_y - margin_y;
+  double new_max_x = max_x + margin_x;
+  double new_max_y = max_y + margin_y;
   if (!empty()) {
     new_min_x = std::min(new_min_x, origin_x_);
     new_min_y = std::min(new_min_y, origin_y_);
@@ -62,6 +99,7 @@ void LogOddsGrid::ensureContains(double min_x, double min_y, double max_x, doubl
   height_ = new_height;
   log_odds_.swap(new_log_odds);
   observed_.swap(new_observed);
+  return true;
 }
 
 void LogOddsGrid::update(int cx, int cy, float delta)
@@ -72,9 +110,16 @@ void LogOddsGrid::update(int cx, int cy, float delta)
   observed_[index] = 1;
 }
 
-void LogOddsGrid::insertRay(double ox, double oy, double ex, double ey, bool hit)
+bool LogOddsGrid::insertRay(double ox, double oy, double ex, double ey, bool hit)
 {
-  ensureContains(std::min(ox, ex), std::min(oy, ey), std::max(ox, ex), std::max(oy, ey));
+  // 지도 안에 담긴 좌표만 칸 번호(int)로 바꾼다. 멀리 튄 좌표를 그대로 바꾸면 int 를 넘친다.
+  // NaN 은 먼저 본다: std::min(0, NaN) 은 0 이라 감싸는 사각형만 보면 지도 안으로 보인다
+  if (!std::isfinite(ox) || !std::isfinite(oy) || !std::isfinite(ex) || !std::isfinite(ey)) {
+    return false;
+  }
+  if (!ensureContains(std::min(ox, ex), std::min(oy, ey), std::max(ox, ex), std::max(oy, ey))) {
+    return false;
+  }
   int x = cellX(ox);
   int y = cellY(oy);
   const int end_x = cellX(ex);
@@ -92,6 +137,7 @@ void LogOddsGrid::insertRay(double ox, double oy, double ex, double ey, bool hit
     if (doubled <= dx) {error += dx; y += step_y;}
   }
   if (hit) {update(end_x, end_y, params_.hit_log_odds);}
+  return true;
 }
 
 std::vector<int8_t> LogOddsGrid::toOccupancy() const
@@ -107,9 +153,13 @@ std::vector<int8_t> LogOddsGrid::toOccupancy() const
 
 int LogOddsGrid::occupancyAt(double x, double y) const
 {
+  const double res = params_.resolution;
+  if (empty() || !(x >= origin_x_ && x < origin_x_ + width_ * res && y >= origin_y_ && y < origin_y_ + height_ * res)) {
+    return -1;
+  }
   const int cx = cellX(x);
   const int cy = cellY(y);
-  if (empty() || cx < 0 || cy < 0 || cx >= width_ || cy >= height_) {return -1;}
+  if (cx < 0 || cy < 0 || cx >= width_ || cy >= height_) {return -1;}
   return toOccupancy()[static_cast<size_t>(cy) * width_ + cx];
 }
 
