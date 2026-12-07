@@ -103,9 +103,7 @@ void TetraChargingDock::configure(
     docking_status_topic_, 1,
     std::bind(&TetraChargingDock::dockingStatusCallback, this, std::placeholders::_1));
 
-  apriltag_sub_ = node->create_subscription<apriltag_msgs::msg::AprilTagDetectionArray>(
-    "detections", 10,
-    std::bind(&TetraChargingDock::apriltagCallback, this, std::placeholders::_1));
+  configureMarkerSources(node, name);
 
   toggle_on_client_ = node->create_client<interfaces::srv::ToggleOn>("turn_on_cmd");
   configureTagStaging(node, name);
@@ -116,6 +114,7 @@ void TetraChargingDock::configure(
   configureYawLock(node, name);
   configureTagSearch(node, name);
   configureLidarDetection(node, name);
+  configureLineDetection(node, name);
   configureContactStop(node);
 
   RCLCPP_INFO(
@@ -134,16 +133,6 @@ void TetraChargingDock::dockingStatusCallback(const std_msgs::msg::Int32::Shared
   stopOnContact();
 }
 
-void TetraChargingDock::apriltagCallback(const apriltag_msgs::msg::AprilTagDetectionArray::SharedPtr msg)
-{
-  std::vector<int> ids;
-  ids.reserve(msg->detections.size());
-  for (const auto & detection : msg->detections) {
-    ids.push_back(detection.id);
-  }
-  recent_tags_.record(ids, node_->now().nanoseconds());
-}
-
 // 카메라 광학 프레임은 z 가 정면, x 가 오른쪽이다. 태그 TF 는 사라져도 버퍼에 남으므로 시각으로 최신 여부를 본다.
 // 언도킹은 dock id 를 모른다. 예전에는 마지막 검출의 첫 태그만 봐서 옆 충전기 태그가 먼저 오면 붙어 있어도 아니라고 했다.
 // 최근에 보인 태그 중 하나라도 카메라 바로 앞에 있으면 붙은 것으로 본다
@@ -151,8 +140,8 @@ bool TetraChargingDock::isTagCloseAhead()
 {
   const auto max_age = rclcpp::Duration::from_seconds(0.5);
   const auto now = node_->now();
-  for (const int id : recent_tags_.seenSince((now - max_age).nanoseconds())) {
-    const std::string tag_frame = marker_family_ + std::to_string(id);
+  for (const int id : activeRecentMarkers().seenSince((now - max_age).nanoseconds())) {
+    const std::string tag_frame = markerPrefix() + std::to_string(id);
     try {
       if (!tf2_buffer_->canTransform(camera_frame_, tag_frame, tf2::TimePointZero)) {
         continue;
@@ -182,9 +171,13 @@ bool TetraChargingDock::isDocked()
     return true;
   }
   // 언도킹 전용 인스턴스는 도킹 자세를 모르므로 (매 언도킹마다 로봇 위치가 도크 자세) 태그 거리로만 본다
-  if (lidar_mode_ && undock_lidar_distance_ > 0.0) {
+  if (detectionSource() == DetectionSource::kLidar && undock_lidar_distance_ > 0.0) {
     // 라이다는 도크 바로 앞에서 홈을 못 보므로, 지금 보이는지가 아니라 odom 에 기억한 마커 위치로 판단한다
     return isLidarMarkerCloseAhead();
+  }
+  if (detectionSource() == DetectionSource::kLidarLine && undock_lidar_distance_ > 0.0) {
+    // 직선 판은 도크에 붙어서도 보인다: 지금 스캔에서 구한 도크 자세가 로봇 자리면 붙은 것이다 (line_detection.cpp)
+    return isLineDockAhead();
   }
   if (undock_tag_distance_ > 0.0) {
     return isTagCloseAhead();

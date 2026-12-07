@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>tetra_dock_markers</name>
+  <version>1.0.0</version>
+  <description>Relays ArUco / ar_track_alvar detections as AprilTag-convention TF and id lists for the tetra_docking plugin</description>
+  <maintainer email="johny@hyulimatech.co.kr">johny</maintainer>
+  <license>Apache-2.0</license>
+
+  <!-- aruco_msgs·ar_track_alvar_msgs 는 쓸 때만 import 한다. 설치 안 된 로봇의 현장 업데이트가 rosdep 에서 멈추지 않게 의존으로 넣지 않는다 -->
+  <depend>rclpy</depend>
+  <depend>geometry_msgs</depend>
+  <depend>tf2_ros</depend>
+  <depend>apriltag_msgs</depend>
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

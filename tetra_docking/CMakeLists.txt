@@ -68,6 +68,9 @@ add_library(tetra_docking_plugins SHARED
   src/lift_pocket.cpp
   src/pocket_detection.cpp
   src/tag_select.cpp
+  src/marker_sources.cpp
+  src/line_detection.cpp
+  src/line_dock.cpp
 )
 
 ament_target_dependencies(tetra_docking_plugins ${dependencies})
@@ -117,6 +120,11 @@ if(BUILD_TESTING)
   ament_target_dependencies(test_pocket_detection angles)
   # 도킹할 태그 고르기 (요청 번호·등록 위치에 가장 가까운 태그·최근 검출)
   ament_add_gtest(test_tag_select test/test_tag_select.cpp src/tag_select.cpp)
+  # 라이다 직선 도킹: 선분 찾기·선분 기준 도크 자세·후보 고르기
+  ament_add_gtest(test_line_dock test/test_line_dock.cpp src/line_dock.cpp src/pocket_detection.cpp)
+  ament_target_dependencies(test_line_dock angles)
+  # 검출 방식 이름과 마커 종류별 프레임 (헤더만)
+  ament_add_gtest(test_detection_source test/test_detection_source.cpp)
 endif()
 
 ament_export_include_directories(include)

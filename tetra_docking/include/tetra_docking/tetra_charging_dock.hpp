@@ -1,6 +1,7 @@
 #pragma once
 
 #include "geometry_msgs/msg/twist.hpp"
+#include <array>
 #include <string>
 #include <memory>
 #include <chrono>
@@ -15,6 +16,7 @@
 #include "std_msgs/msg/int32.hpp"
 #include "sensor_msgs/msg/battery_state.hpp"
 #include "sensor_msgs/msg/camera_info.hpp"
+#include "sensor_msgs/msg/laser_scan.hpp"
 #include "tf2_ros/buffer.h"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2/utils.h"
@@ -29,6 +31,8 @@
 #include "tetra_docking/tag_search_plan.hpp"
 #include "tetra_docking/direct_staging_plan.hpp"
 #include "tetra_docking/tag_select.hpp"
+#include "tetra_docking/detection_source.hpp"
+#include "tetra_docking/line_dock.hpp"
 
 namespace tetra_docking
 {
@@ -53,7 +57,16 @@ public:
 
 protected:
   void dockingStatusCallback(const std_msgs::msg::Int32::SharedPtr msg);
-  void apriltagCallback(const apriltag_msgs::msg::AprilTagDetectionArray::SharedPtr msg);
+  // 카메라 마커 종류(AprilTag·ArUco·AR 태그)마다 프레임 접두어·번호 토픽 (marker_sources.cpp)
+  void configureMarkerSources(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name);
+  void recordMarkerIds(std::size_t kind, const apriltag_msgs::msg::AprilTagDetectionArray & msg);
+  /** 지금 검출 방식의 마커 프레임 접두어 (예전에는 늘 marker_family_ "tag36h11:") */
+  const std::string & markerPrefix() const;
+  /** 지금 검출 방식의 최근 보인 마커 번호 */
+  RecentTagIds & activeRecentMarkers();
+  /** 지금 검출 방식의 마커 한 변 (m). staging 의 영상 투영에 쓴다 */
+  double activeMarkerSize() const;
+  DetectionSource detectionSource() const { return detection_source_.load(); }
   // 이번 도킹에 쓸 태그 (tag_select.cpp, tag_dock_estimate.cpp). 비어 있으면 고를 태그가 없다
   std::string dockTagFrame(const std::string & id, const geometry_msgs::msg::PoseStamped & reference);
   int closestVisibleTag(const geometry_msgs::msg::PoseStamped & reference);
@@ -67,10 +80,13 @@ protected:
   // 라이다 도킹 마커(스테이션의 V 자 홈) 모드 (src/lidar_detection.cpp, detection_source: lidar)
   void configureLidarDetection(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name);
   rcl_interfaces::msg::SetParametersResult onDetectionSourceParameter(const std::vector<rclcpp::Parameter> & params);
+  /** @returns 이 인스턴스에서 그 방식을 쓸 수 없으면 이유, 쓸 수 있으면 빈 문자열 */
+  std::string detectionSourceUnavailable(DetectionSource source) const;
+  void setDetectionSource(DetectionSource source);
   void lidarDetectionCallback(const geometry_msgs::msg::PoseStamped::SharedPtr msg);
   bool refineFromLidarDetection(geometry_msgs::msg::PoseStamped & pose, const std::string & id);
   bool isLidarMarkerCloseAhead();
-  std::atomic<bool> lidar_mode_{false};
+  std::atomic<DetectionSource> detection_source_{DetectionSource::kTag};
   std::string lidar_param_name_;
   std::string lidar_detection_topic_;
   std::string lidar_marker_frame_{"odom"};
@@ -82,6 +98,38 @@ protected:
   geometry_msgs::msg::PoseStamped latest_lidar_detection_;
   geometry_msgs::msg::PoseStamped lidar_marker_in_fixed_;
   rclcpp::Time lidar_marker_time_{0, 0, RCL_ROS_TIME};
+
+  // 라이다 직선 도킹 (src/line_detection.cpp, detection_source: lidar_line). 스캔은 이 모드일 때만 구독한다
+  void configureLineDetection(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name);
+  rcl_interfaces::msg::SetParametersResult onLineParameters(const std::vector<rclcpp::Parameter> & params);
+  void updateLineScanSubscription(bool line_mode);
+  void lineScanCallback(const sensor_msgs::msg::LaserScan::SharedPtr msg);
+  /** 최신 스캔에서 reference 에 가장 가까운 도크 자세를 reference 프레임으로 구한다 */
+  bool detectLineDock(const geometry_msgs::msg::PoseStamped & reference, double max_distance, double max_yaw,
+    geometry_msgs::msg::PoseStamped & dock);
+  bool refineFromLineDetection(geometry_msgs::msg::PoseStamped & pose, const std::string & id);
+  bool isLineDockAhead();
+  void resetLineSession();
+  struct LineSettings
+  {
+    LineExtractionParams extraction;
+    LineDockOffset offset;
+    double max_range{3.0};
+    double match_distance{0.5};
+    double match_yaw{0.6};
+    double filter_coef{0.3};
+    double undock_tolerance{0.2};
+  };
+  std::string line_param_prefix_;
+  std::string line_scan_topic_;
+  std::mutex line_mutex_;
+  LineSettings line_settings_;
+  sensor_msgs::msg::LaserScan::SharedPtr latest_line_scan_;
+  rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr line_scan_sub_;
+  rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr line_param_handle_;
+  rclcpp_lifecycle::LifecycleNode::WeakPtr line_node_;
+  // 이번 도킹에서 평활한 도크 자세 (reference 프레임). 프레임이 비면 아직 없음
+  geometry_msgs::msg::PoseStamped line_filtered_;
 
   // 태그 정렬 staging (tag_staging.cpp), 태그 검출로 도크 자세 추정 (tag_dock_estimate.cpp)
   struct TagDockEstimate
@@ -196,18 +244,22 @@ protected:
 
   // Subscribers
   rclcpp::Subscription<std_msgs::msg::Int32>::SharedPtr docking_status_sub_;
-  rclcpp::Subscription<apriltag_msgs::msg::AprilTagDetectionArray>::SharedPtr apriltag_sub_;
 
   // Service Clients
   rclcpp::Client<interfaces::srv::ToggleOn>::SharedPtr toggle_on_client_;
 
   // Parameters
   std::string marker_family_;
+  // 마커 종류(AprilTag·ArUco·AR 태그)마다: 프레임 접두어, 번호 토픽, 최근 보인 번호. AprilTag 는 marker_family_·"detections"
+  std::array<std::string, kMarkerKinds> marker_prefixes_;
+  std::array<std::string, kMarkerKinds> marker_topics_;
+  std::array<RecentTagIds, kMarkerKinds> recent_markers_;
+  std::array<rclcpp::Subscription<apriltag_msgs::msg::AprilTagDetectionArray>::SharedPtr, kMarkerKinds> marker_subs_;
+  // ArUco·AR 태그 한 변 (m, 관제가 목표 직전에 marker_size 로 넣는다). AprilTag 는 tag_size_
+  std::atomic<double> marker_size_{0.1};
   std::string camera_frame_;
   std::string docking_status_topic_;
   int contact_status_val_;
-  // 최근 검출된 태그 번호 (구독 스레드가 쓰고 액션 스레드가 읽는다, 안에서 잠근다)
-  RecentTagIds recent_tags_;
   // 이번 도킹에서 고른 태그 번호 (-1 이면 아직 없음). dock id 가 빈 목표에서 staging·확인·접근이 같은 태그를 보게 한다
   std::atomic<int> session_tag_id_{-1};
   // 구독 콜백과 도킹 액션 스레드가 같이 읽고 쓴다

@@ -90,9 +90,10 @@ geometry_msgs::msg::PoseStamped TetraChargingDock::getStagingPose(
     resetTagSearch();
     locked_yaw_valid_ = false;
     session_tag_id_.store(-1);
+    resetLineSession();
   }
   // 라이다 모드는 등록된 도크 자세 + staging_x_offset 에서 시작한다. 홈은 1 m 넘으면 잘 안 보여 태그 staging 처럼 멀리서 축을 잡지 못한다
-  if (!tag_staging_ || lidar_mode_) {
+  if (!tag_staging_ || isLidarSource(detectionSource())) {
     return SimpleChargingDock::getStagingPose(pose, frame);
   }
   // 직접 주행(tag_staging_direct)은 odom(도킹 서버 fixed_frame)에서 낸다. 재시도 때 도킹 서버가 자기 제어기로
@@ -176,7 +177,7 @@ double TetraChargingDock::stagingDistanceFor(const TagDockEstimate & estimate)
   inputs.tag_lateral = -(external_detection_translation_y_ + dock_offset_y_);
   inputs.tag_height = estimate.tag_height;
   inputs.backward = std::cos(staging_yaw_offset_) < 0.0;
-  inputs.tag_size = tag_size_;
+  inputs.tag_size = activeMarkerSize();
   inputs.margin_px = tag_image_margin_;
   inputs.min_pixels = tag_min_pixels_;
   const double distance = chooseStagingDistance(

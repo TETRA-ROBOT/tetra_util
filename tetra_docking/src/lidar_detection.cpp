@@ -1,4 +1,4 @@
-// 라이다 도킹 마커(스테이션의 V 자 홈)로 도킹하기 (detection_source: lidar, EDU)
+// 라이다 도킹 마커(스테이션의 V 자 홈)로 도킹하기 (detection_source: lidar, EDU), 그리고 검출 방식 파라미터 처리 (모든 방식)
 //
 // 검출은 line_docking_detector 가 2D 스캔에서 홈을 찾아 PoseStamped(라이다 프레임)로 낸다 (lidar_detection_topic).
 // 그 자세는 AprilTag 와 같은 축 규칙·같은 자리(도킹을 마친 base_link 앞 0.34 m)로 맞춰 두어,
@@ -36,9 +36,6 @@ void TetraChargingDock::configureLidarDetection(
   node->get_parameter(name + ".lidar_marker_memory", lidar_marker_memory_);
   node->get_parameter(name + ".lidar_marker_frame", lidar_marker_frame_);
 
-  const auto source = parseDetectionSource(node->get_parameter(lidar_param_name_).as_string());
-  lidar_mode_ = source == DetectionSource::kLidar && !lidar_detection_topic_.empty();
-
   if (!lidar_detection_topic_.empty()) {
     lidar_detection_sub_ = node->create_subscription<geometry_msgs::msg::PoseStamped>(
       lidar_detection_topic_, rclcpp::QoS(10),
@@ -46,10 +43,35 @@ void TetraChargingDock::configureLidarDetection(
   }
   lidar_param_handle_ = node->add_on_set_parameters_callback(
     [this](const std::vector<rclcpp::Parameter> & params) { return onDetectionSourceParameter(params); });
+}
 
-  RCLCPP_INFO(
-    node->get_logger(), "%s: detection_source=%s, lidar_detection_topic='%s', undock_lidar_distance=%.2f",
-    name.c_str(), lidar_mode_ ? "lidar" : "tag", lidar_detection_topic_.c_str(), undock_lidar_distance_);
+// 방식이 바뀌면 직선 도킹 스캔 구독도 켜고 끈다 (그 모드가 아니면 스캔을 받지 않는다)
+void TetraChargingDock::setDetectionSource(DetectionSource source)
+{
+  if (source != detection_source_.load()) {
+    RCLCPP_INFO(node_->get_logger(), "%s -> %s", lidar_param_name_.c_str(), detectionSourceName(source));
+  }
+  detection_source_ = source;
+  updateLineScanSubscription(source == DetectionSource::kLidarLine);
+}
+
+std::string TetraChargingDock::detectionSourceUnavailable(DetectionSource source) const
+{
+  switch (source) {
+    case DetectionSource::kLidar:
+      return lidar_detection_topic_.empty() ?
+             "lidar detection is not configured for this dock (lidar_detection_topic is empty)" : "";
+    case DetectionSource::kLidarLine:
+      return line_scan_topic_.empty() ? "line detection is not configured for this dock (line_scan_topic is empty)" : "";
+    case DetectionSource::kAruco:
+    case DetectionSource::kAlvar:
+      return marker_topics_[markerIndex(source)].empty() ?
+             std::string(detectionSourceName(source)) + " markers are not configured for this dock (detection topic is empty)" :
+             "";
+    case DetectionSource::kTag:
+    default:
+      return "";
+  }
 }
 
 rcl_interfaces::msg::SetParametersResult TetraChargingDock::onDetectionSourceParameter(
@@ -63,25 +85,22 @@ rcl_interfaces::msg::SetParametersResult TetraChargingDock::onDetectionSourcePar
     }
     if (param.get_type() != rclcpp::ParameterType::PARAMETER_STRING) {
       result.successful = false;
-      result.reason = "detection_source must be a string (tag | lidar)";
+      result.reason = "detection_source must be a string (tag | aruco | ar_track_alvar | lidar | lidar_line)";
       return result;
     }
     const auto source = parseDetectionSource(param.as_string());
     if (!source) {
       result.successful = false;
-      result.reason = "detection_source must be tag or lidar";
+      result.reason = "detection_source must be tag, apriltag, aruco, ar_track_alvar, lidar or lidar_line";
       return result;
     }
-    if (*source == DetectionSource::kLidar && lidar_detection_topic_.empty()) {
+    const std::string unavailable = detectionSourceUnavailable(*source);
+    if (!unavailable.empty()) {
       result.successful = false;
-      result.reason = "lidar detection is not configured for this dock (lidar_detection_topic is empty)";
+      result.reason = unavailable;
       return result;
     }
-    const bool lidar = *source == DetectionSource::kLidar;
-    if (lidar != lidar_mode_) {
-      RCLCPP_INFO(node_->get_logger(), "%s -> %s", lidar_param_name_.c_str(), lidar ? "lidar" : "tag");
-    }
-    lidar_mode_ = lidar;
+    setDetectionSource(*source);
   }
   return result;
 }

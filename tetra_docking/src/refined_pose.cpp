@@ -41,8 +41,12 @@ bool TetraChargingDock::getRefinedPose(geometry_msgs::msg::PoseStamped & pose, s
     return false;
   }
   // 관제 옵션 dock_detection 이 lidar 이면 태그 대신 스테이션의 V 자 홈 검출을 쓴다 (lidar_detection.cpp)
-  if (lidar_mode_) {
+  if (detectionSource() == DetectionSource::kLidar) {
     return refineFromLidarDetection(pose, id);
+  }
+  // 라이다 직선 도킹: 스캔에서 길이 범위 안의 직선을 찾아 등록된 오프셋으로 도크 자세를 낸다 (line_detection.cpp)
+  if (detectionSource() == DetectionSource::kLidarLine) {
+    return refineFromLineDetection(pose, id);
   }
   if (tag_tf_as_detection_) {
     return refineFromTagDetection(pose, id);

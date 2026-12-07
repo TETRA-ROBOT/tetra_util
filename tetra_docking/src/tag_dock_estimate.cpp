@@ -24,7 +24,7 @@ std::string TetraChargingDock::dockTagFrame(
   const std::string & id, const geometry_msgs::msg::PoseStamped & reference)
 {
   if (!id.empty()) {
-    return marker_family_ + id;
+    return markerPrefix() + id;
   }
   int tag = session_tag_id_.load();
   if (tag < 0) {
@@ -34,7 +34,7 @@ std::string TetraChargingDock::dockTagFrame(
       RCLCPP_INFO(node_->get_logger(), "Docking to tag %d (nearest to the goal dock pose)", tag);
     }
   }
-  return tag < 0 ? std::string() : marker_family_ + std::to_string(tag);
+  return tag < 0 ? std::string() : markerPrefix() + std::to_string(tag);
 }
 
 // 최근(tag_staging_max_age)에 보인 태그마다 도크 위치를 구해 reference 에 가장 가까운 번호를 돌려준다. 없으면 -1
@@ -42,10 +42,10 @@ int TetraChargingDock::closestVisibleTag(const geometry_msgs::msg::PoseStamped &
 {
   const auto oldest = node_->now() - rclcpp::Duration::from_seconds(tag_staging_max_age_);
   std::vector<TagDockCandidate> candidates;
-  for (const int id : recent_tags_.seenSince(oldest.nanoseconds())) {
+  for (const int id : activeRecentMarkers().seenSince(oldest.nanoseconds())) {
     try {
       const auto fixed_to_tag = tf2_buffer_->lookupTransform(
-        reference.header.frame_id, marker_family_ + std::to_string(id), tf2::TimePointZero);
+        reference.header.frame_id, markerPrefix() + std::to_string(id), tf2::TimePointZero);
       const DockSample dock = dockSampleFromTag(fixed_to_tag.transform);
       candidates.push_back({id, dock.x, dock.y});
     } catch (const tf2::TransformException & ex) {

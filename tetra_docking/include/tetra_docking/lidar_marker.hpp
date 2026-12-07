@@ -3,29 +3,10 @@
 // 라이다 도킹 마커(스테이션의 V 자 홈) 모드에 쓰는 순수 계산. ROS 없이 테스트한다 (test/test_lidar_marker.cpp)
 
 #include <cmath>
-#include <optional>
-#include <string>
+#include "tetra_docking/detection_source.hpp"
 
 namespace tetra_docking
 {
-
-/** 도크를 무엇으로 찾는가. 관제가 도킹 목표 직전에 <plugin>.detection_source 로 넣는다 */
-enum class DetectionSource { kTag, kLidar };
-
-/**
- * @param value 파라미터 문자열 ("tag" | "lidar")
- * @returns 모르는 값이면 비어 있다 (파라미터 설정을 거부한다)
- */
-inline std::optional<DetectionSource> parseDetectionSource(const std::string & value)
-{
-  if (value == "tag") {
-    return DetectionSource::kTag;
-  }
-  if (value == "lidar") {
-    return DetectionSource::kLidar;
-  }
-  return std::nullopt;
-}
 
 /** 로봇 기준 마커 위치: forward 는 로봇 정면(+), lateral 은 로봇 왼쪽(+) */
 struct MarkerOffset

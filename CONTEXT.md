@@ -8,6 +8,7 @@
 | 서브 패키지 | 역할 | 주요 통신 (Action/Service) |
 |---|---|---|
 | `tetra_docking` | OpenNav 기반 2단계 자동 충전 도킹 (AR 태그/레이저 라인 감지 -> 충전 패드 진입) | docking_server 플러그인. Action: `/dock_robot`·`/undock_robot` (`nav2_msgs/action/DockRobot`·`UndockRobot`)<br>Topic: `/docking_status` |
+| `tetra_dock_markers` | ArUco(aruco_ros)·AR 태그(ar_track_alvar) 검출 결과를 AprilTag 축(x 영상 왼쪽, y 아래, z 카메라 쪽)으로 돌려 tetra_docking 이 태그처럼 쓰게 하는 중계 노드 `marker_relay`. 계산 `tetra_dock_markers/convert.py`(q·Rz(180°), 순수, `test/test_convert.py`). 브링업이 아니라 관제 API 가 `tetra_bringup/launch/dock_marker_detector.launch.py` 로 검출기와 같이 띄운다. 메시지 패키지(aruco_msgs·ar_track_alvar_msgs)는 받을 때 import 한다(package.xml 에 넣지 않음: 현장 업데이트의 rosdep 확인이 워크스페이스에 없는 키를 거부) | Sub: 검출기 출력(`source` 파라미터)<br>Pub: TF `<prefix><id>`, `/dock_markers/<marker>/detections`(apriltag_msgs/AprilTagDetectionArray, 번호만, 빈 결과도) |
 | `tetra_camera_calibration` | 웹관제 관리자 화면의 카메라 캘리브레이션 계산 노드 (체커보드 → set_camera_info). 화면을 열 때만 API 가 띄운다 | 로컬 HTTP 127.0.0.1:8091, Service client: `/camera/set_camera_info` |
 | `tetra_relocalization` | AMCL 이 위치를 잃으면 스캔을 지도에 맞춰 찾은 자세로 바로잡는다 (모델별 2D 내비게이션 런치가 `auto_relocalization_launch.py` 로 띄움). 근거·문턱값은 패키지 README | Pub: `/initialpose`, `~/scan_match_ratio`, `~/event`<br>Srv client: `/request_nomotion_update`, `/amcl/get_state` |
 | `tetra_imu_gate` | 바퀴(`odom`)가 0.5 초 넘게 서 있으면 `imu/data` 를 `imu/data_gated` 로 넘기지 않아 EKF 방향이 자이로 영점 오차로 흐르지 않게 한다. 오도메트리가 끊기면 막지 않는다. M 브링업만 씀 (`ekf_m.yaml` imu0). 근거는 `tetra_imu_gate/gate.py` | Sub: `odom`, `imu/data`<br>Pub: `imu/data_gated`, `~/imu_blocked` |
@@ -68,6 +69,18 @@
      태그 값(0.30 m 부터 횡 오차 고정)이면 남는 횡 오차 1~2.5 cm 로 충전 단자 가장자리에 붙었다 (실기 2026-11-19).
      도크에 붙은 상태에서는 홈을 못 볼 수 있어, 언도킹 판단은 마지막 마커를 odom 에 기억한 값(undock_lidar_distance)으로 한다.
      Nav2 기본 검출 토픽(detected_dock_pose)은 쓰지 않는다: SimpleChargingDock 이 그 토픽을 받으면 태그 모드 검출을 덮어쓴다
+     **검출 방식**(`detection_source`, include/tetra_docking/detection_source.hpp): tag(=apriltag) | aruco | ar_track_alvar | lidar | lidar_line.
+     관제가 도킹·언도킹 목표 직전에 SetParameters 로 넣는다 (TetraSingleManagement services/dock-detection.ts). 그 인스턴스에 토픽이 없는 방식은 이유와 함께 거부한다
+     (lidar → lidar_detection_topic, lidar_line → line_scan_topic, 마커 → <kind>_detection_topic). YAML 처음 값을 못 쓰면 태그로 뜬다.
+     카메라 마커는 종류마다 번호 토픽과 TF 접두사가 있다 (src/marker_sources.cpp): tag `detections`·`tag36h11:`, aruco `/dock_markers/aruco/detections`·`aruco:`,
+     ar_track_alvar `/dock_markers/ar_track_alvar/detections`·`alvar:` (tetra_dock_markers 중계가 AprilTag 축으로 돌려 낸다). 최근 번호도 종류마다 따로 둔다.
+     그래서 태그 staging·잠금·yaw 고정·언도킹 판단이 마커 종류와 상관없이 같은 코드다. 크기는 tag 면 tag_size, 마커면 `marker_size`(m, 관제가 목표마다 넣음).
+     **라이다 직선(lidar_line)** (src/line_detection.cpp, 계산 src/line_dock.cpp·test/test_line_dock.cpp): 이 방식일 때만 line_scan_topic(SensorDataQoS)을 구독하고
+     getRefinedPose 안에서만 계산한다(노드를 더 띄우지 않음). 스캔을 그 시각의 기준 프레임으로 옮겨 틈(line_max_gap)으로 나누고 split-and-merge(line_split_distance) →
+     전체 최소제곱 직선, 점 수·길이(line_min_length~line_max_length)·rms(line_max_rms)·거리(line_max_range)로 거른다. 도크 자세 = 선분 가운데 + 로봇 쪽 법선 × line_dock_distance
+     + 선을 마주 본 쪽의 왼쪽 × line_dock_lateral, 방향 = 선을 바라보는 쪽(dock_backwards 면 + π) + line_dock_yaw. 기준(등록된 도크 자세, 이후 지난 검출)에서
+     line_match_distance(0.5 m)·line_match_yaw(0.6 rad) 안의 가장 가까운 후보만 쓰고 line_filter_coef 로 평활한다. 못 찾으면 blind approach.
+     거리·좌우·각도·길이와 marker_size 는 실행 중에 바꿀 수 있다(onLineParameters). 언도킹은 V 홈처럼 기억한 자리로 판단한다(isLineDockAhead, 첫 스캔을 1 s 기다림)
      어느 태그를 볼지(src/tag_dock_estimate.cpp dockTagFrame, 계산은 src/tag_select.cpp): dock id(마커 번호)가 있으면 그 태그만 본다.
      getStagingPose 는 id 를 받지 않고 검출 목표는 id 가 비어 있어, 그때는 최근 보인 태그 중 목표 도크 자세에 가장 가까운 것을 골라
      그 도킹 동안(재시도 포함) 계속 쓴다. 예전에는 staging 추정·멈춰서 확인·yaw 고정이 마지막 검출의 첫 태그를 써서 충전기 두 대가
@@ -95,7 +108,8 @@
 - 계산만 하는 코드는 ROS 없이 테스트한다: `src/tag_search_plan.cpp`(탐색 단계·가운데 맞추기·탐색 상태),
   `include/tetra_docking/dock_geometry.hpp`(태그 → 도크 오프셋 회전), `src/tag_view.cpp`(영상 투영·표본 평균),
   `src/direct_staging_plan.cpp`(staging 직접 주행의 회전·직진·회전, 충돌 검사 표본), `src/tag_select.cpp`(도킹할 태그 고르기),
-  `src/pocket_detection.cpp`(리프트 포트 검출·진입 여유·스캔 끊김).
+  `src/pocket_detection.cpp`(리프트 포트 검출·진입 여유·스캔 끊김), `src/line_dock.cpp`(라이다 직선 추출·직선 기준 도크 자세),
+  `include/tetra_docking/detection_source.hpp`(검출 방식 이름·마커 프레임).
   `colcon test --packages-select tetra_docking` (`test/`, ament_cmake_gtest).
 - 로봇에 명령을 내거나 TF 를 읽는 쪽은 `tag_search.cpp`, `refined_pose.cpp`, `tag_dock_estimate.cpp`, `tag_staging.cpp`, `direct_staging.cpp` 다.
   새 계산을 넣을 때는 위 순수 함수 쪽에 두고 테스트를 붙인다.

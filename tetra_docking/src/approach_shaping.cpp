@@ -36,7 +36,8 @@ void TetraChargingDock::configureApproachShaping(
 
 void TetraChargingDock::shapeFinalApproach(geometry_msgs::msg::PoseStamped & pose)
 {
-  const bool lidar_values = lidar_mode_ && lidar_heading_priority_far_ >= 0.0 && lidar_heading_priority_near_ >= 0.0;
+  // 라이다 전용 거리는 V 자 홈(EDU 실측)에 맞춘 값이다. 직선 도킹은 태그 값을 쓴다
+  const bool lidar_values = detectionSource() == DetectionSource::kLidar && lidar_heading_priority_far_ >= 0.0 && lidar_heading_priority_near_ >= 0.0;
   const double near = lidar_values ? lidar_heading_priority_near_ : heading_priority_near_;
   const double far = lidar_values ? lidar_heading_priority_far_ : heading_priority_far_;
   if (far <= near) {
