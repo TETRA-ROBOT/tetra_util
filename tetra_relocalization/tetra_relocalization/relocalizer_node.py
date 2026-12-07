@@ -227,8 +227,14 @@ class Relocalizer(Node):
             event['discarded'] = 'state_changed_while_searching'
 
         self._event_pub.publish(String(data=json.dumps(event)))
-        log = self.get_logger().warn if decision is Decision.CORRECT else self.get_logger().info
-        log(f'위치 재추정: {json.dumps(event, ensure_ascii=False)}')
+        message = f'위치 재추정: {json.dumps(event, ensure_ascii=False)}'
+        # rclpy 는 한 호출 자리에서 로그 수준이 바뀌면 ValueError('Logger severity cannot be changed between calls.') 를 낸다.
+        # 예전에는 warn·info 를 한 줄에서 번갈아 불러, 수준이 바뀌는 순간 이 예외가 보정 보내기(_publish_initial_pose)보다 먼저 나서
+        # 위치 재추정이 AMCL 에 전달되지 않았다 (2026-12-03 시스템 로그 '위치 찾기 실패'). 수준마다 호출 자리를 따로 둔다
+        if decision is Decision.CORRECT:
+            self.get_logger().warn(message)
+        else:
+            self.get_logger().info(message)
 
     def _publish_initial_pose(self, pose: Pose2D, scan: LaserScan) -> None:
         message = PoseWithCovarianceStamped()
