@@ -33,6 +33,7 @@
 #include "tetra_docking/tag_select.hpp"
 #include "tetra_docking/detection_source.hpp"
 #include "tetra_docking/line_dock.hpp"
+#include "tetra_docking/line_dock_tracker.hpp"
 
 namespace tetra_docking
 {
@@ -82,6 +83,7 @@ protected:
   rcl_interfaces::msg::SetParametersResult onDetectionSourceParameter(const std::vector<rclcpp::Parameter> & params);
   /** @returns 이 인스턴스에서 그 방식을 쓸 수 없으면 이유, 쓸 수 있으면 빈 문자열 */
   std::string detectionSourceUnavailable(DetectionSource source) const;
+  DetectionTopics detectionTopics() const;
   void setDetectionSource(DetectionSource source);
   void lidarDetectionCallback(const geometry_msgs::msg::PoseStamped::SharedPtr msg);
   bool refineFromLidarDetection(geometry_msgs::msg::PoseStamped & pose, const std::string & id);
@@ -99,37 +101,14 @@ protected:
   geometry_msgs::msg::PoseStamped lidar_marker_in_fixed_;
   rclcpp::Time lidar_marker_time_{0, 0, RCL_ROS_TIME};
 
-  // 라이다 직선 도킹 (src/line_detection.cpp, detection_source: lidar_line). 스캔은 이 모드일 때만 구독한다
+  // 라이다 직선 도킹 (src/line_detection.cpp, detection_source: lidar_line). 스캔·선분 찾기는 작업대 도크와 같은 LineDockTracker
   void configureLineDetection(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name);
   rcl_interfaces::msg::SetParametersResult onLineParameters(const std::vector<rclcpp::Parameter> & params);
-  void updateLineScanSubscription(bool line_mode);
-  void lineScanCallback(const sensor_msgs::msg::LaserScan::SharedPtr msg);
-  /** 최신 스캔에서 reference 에 가장 가까운 도크 자세를 reference 프레임으로 구한다 */
-  bool detectLineDock(const geometry_msgs::msg::PoseStamped & reference, double max_distance, double max_yaw,
-    geometry_msgs::msg::PoseStamped & dock);
   bool refineFromLineDetection(geometry_msgs::msg::PoseStamped & pose, const std::string & id);
   bool isLineDockAhead();
-  void resetLineSession();
-  struct LineSettings
-  {
-    LineExtractionParams extraction;
-    LineDockOffset offset;
-    double max_range{3.0};
-    double match_distance{0.5};
-    double match_yaw{0.6};
-    double filter_coef{0.3};
-    double undock_tolerance{0.2};
-  };
   std::string line_param_prefix_;
-  std::string line_scan_topic_;
-  std::mutex line_mutex_;
-  LineSettings line_settings_;
-  sensor_msgs::msg::LaserScan::SharedPtr latest_line_scan_;
-  rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr line_scan_sub_;
+  LineDockTracker line_tracker_;
   rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr line_param_handle_;
-  rclcpp_lifecycle::LifecycleNode::WeakPtr line_node_;
-  // 이번 도킹에서 평활한 도크 자세 (reference 프레임). 프레임이 비면 아직 없음
-  geometry_msgs::msg::PoseStamped line_filtered_;
 
   // 태그 정렬 staging (tag_staging.cpp), 태그 검출로 도크 자세 추정 (tag_dock_estimate.cpp)
   struct TagDockEstimate

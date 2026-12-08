@@ -71,6 +71,8 @@ add_library(tetra_docking_plugins SHARED
   src/marker_sources.cpp
   src/line_detection.cpp
   src/line_dock.cpp
+  src/line_dock_tracker.cpp
+  src/lift_detection.cpp
 )
 
 ament_target_dependencies(tetra_docking_plugins ${dependencies})

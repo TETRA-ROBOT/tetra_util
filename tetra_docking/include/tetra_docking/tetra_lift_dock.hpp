@@ -18,6 +18,10 @@
 #include "apriltag_msgs/msg/april_tag_detection_array.hpp"
 #include "interfaces/srv/conveyor_auto_movement.hpp"
 #include "tetra_docking/pocket_detection.hpp"
+#include "tetra_docking/detection_source.hpp"
+#include "tetra_docking/line_dock_tracker.hpp"
+
+#include <array>
 
 #include <atomic>
 #include <mutex>
@@ -40,11 +44,40 @@ public:
 
 protected:
   void conveyorSensorCallback(const std_msgs::msg::Int32::SharedPtr msg);
-  void apriltagCallback(const apriltag_msgs::msg::AprilTagDetectionArray::SharedPtr msg);
   bool executeLiftAction();
+
+  // 검출 방식 (src/lift_detection.cpp). 충전 도크와 같은 detection_source 값·같은 판단(detection_source.hpp)이고
+  // 관제가 작업대 위치마다 목표 직전에 넣는다. lidar 는 이 도크에서 ㄷ 자 포트(pocket_scan_topic)다
+  void configureDetection(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name);
+  rcl_interfaces::msg::SetParametersResult onParameters(const std::vector<rclcpp::Parameter> & params);
+  DetectionTopics detectionTopics() const;
+  void setDetectionSource(DetectionSource source);
+  DetectionSource detectionSource() const { return detection_source_.load(); }
+  bool refineFromMarker(geometry_msgs::msg::PoseStamped & pose, const std::string & id);
+  bool refineFromLine(geometry_msgs::msg::PoseStamped & pose);
+  void applyExternalDetection(geometry_msgs::msg::PoseStamped & pose) const;
+  bool tag_tf_as_detection_{false};
+  bool isDockedAtLine();
+  std::atomic<DetectionSource> detection_source_{DetectionSource::kTag};
+  std::string detection_param_name_;
+  std::string param_prefix_;
+  rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr param_handle_;
+  // 카메라 마커 종류(AprilTag·ArUco·AR 태그)마다 프레임 접두어·번호 토픽·마지막 번호 (충전 도크 marker_sources.cpp 와 같은 이름)
+  std::array<std::string, kMarkerKinds> marker_prefixes_;
+  std::array<std::string, kMarkerKinds> marker_topics_;
+  std::array<rclcpp::Subscription<apriltag_msgs::msg::AprilTagDetectionArray>::SharedPtr, kMarkerKinds> marker_subs_;
+  std::array<std::atomic<int>, kMarkerKinds> latest_marker_ids_;
+  // 라이다 직선 (충전 도크와 같은 LineDockTracker). 놓치면 line_lost_timeout 동안 마지막 자세로 간다
+  LineDockTracker line_tracker_;
+  double line_lost_timeout_{1.0};
+  double line_docking_threshold_{0.02};
+  geometry_msgs::msg::PoseStamped line_last_;
+  rclcpp::Time line_seen_{0, 0, RCL_ROS_TIME};
+  rclcpp::Time last_line_refine_{0, 0, RCL_ROS_TIME};
 
   // 라이다 포트(ㄷ 자) 모드 (src/lift_pocket.cpp). detection_source: lidar 면 태그 대신 스캔으로 포트 다리를 찾아 들어간다
   void configurePocket(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name);
+  void setPocketActive(bool active);
   void scanCallback(const sensor_msgs::msg::LaserScan::SharedPtr msg);
   bool refineFromPocket(geometry_msgs::msg::PoseStamped & pose);
   bool updatePocketFromScan(const PocketPose & robot_in_fixed, const PocketPose & prior_in_fixed);
@@ -53,7 +86,6 @@ protected:
   bool lookupPose2d(const std::string & target, const std::string & source, PocketPose & out);
   bool isDockedInPocket();
 
-  bool pocket_mode_{false};
   std::string scan_topic_;
   std::string pocket_frame_;
   PocketParams pocket_params_;
@@ -83,7 +115,6 @@ protected:
 
   // Subscribers
   rclcpp::Subscription<std_msgs::msg::Int32>::SharedPtr conveyor_sensor_sub_;
-  rclcpp::Subscription<apriltag_msgs::msg::AprilTagDetectionArray>::SharedPtr apriltag_sub_;
 
   // 리프트는 전원 보드 CN 명령(conveyor_auto_move_cmd)으로 움직인다.
   // 예전에는 turn_on_cmd(LT)를 불렀는데, LT 는 LED 채널 명령이라 리프트는 움직이지 않고 LED 색만 바뀌었다
@@ -92,13 +123,9 @@ protected:
   // Parameters
   std::string marker_family_;
   std::string camera_frame_;
-  int lift_action_mode_; // 보드 CN 코드. 1 = 싣기(올림), 0 = 내리기(내림). H 는 2 = 최대 높이
+  int lift_action_mode_; // 보드 CN 코드. 1 = 싣기(올림), 0 = 내리기(내림). H 는 2 = 최대 높이. 음수면 보내지 않는다 (관제가 장치를 움직임)
   bool lift_executed_;
   int current_conveyor_sensor_;
-  // 구독 콜백 스레드가 쓰고 도킹 액션 스레드가 읽는다
-  std::atomic<int> latest_detected_tag_id_;
-  geometry_msgs::msg::PoseStamped latest_tag_pose_;
-  std::atomic<bool> tag_detected_;
 };
 
 }  // namespace tetra_docking

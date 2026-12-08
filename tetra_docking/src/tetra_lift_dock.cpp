@@ -1,3 +1,5 @@
+// 작업대(싣기·내리기·워크스테이션) 도크. 도착하면 리프트 CN 명령을 한 번 낸다.
+// 도크를 찾는 방식(detection_source)은 src/lift_detection.cpp, ㄷ 자 포트(lidar)는 src/lift_pocket.cpp.
 #include "tetra_docking/tetra_lift_dock.hpp"
 #include "nav2_util/node_utils.hpp"
 #include "pluginlib/class_list_macros.hpp"
@@ -11,10 +13,11 @@ TetraLiftDock::TetraLiftDock()
   camera_frame_("camera"),
   lift_action_mode_(1),
   lift_executed_(false),
-  current_conveyor_sensor_(0),
-  latest_detected_tag_id_(-1),
-  tag_detected_(false)
+  current_conveyor_sensor_(0)
 {
+  for (auto & id : latest_marker_ids_) {
+    id = -1;
+  }
 }
 
 void TetraLiftDock::configure(
@@ -31,8 +34,10 @@ void TetraLiftDock::configure(
     node, name + ".marker_family", rclcpp::ParameterValue("tag36h11:"));
   nav2_util::declare_parameter_if_not_declared(
     node, name + ".camera_frame", rclcpp::ParameterValue("camera"));
+  // 보드 CN 코드: 1 싣기(올림), 0 내리기(내림), H 는 2 최대 높이. 음수면 보내지 않는다:
+  // 리프트가 적재 장치가 아닌 모델(MH 허리 리프트)이나 CN 이 컨베이어를 돌리는 로봇은 관제가 장치를 움직인다
   nav2_util::declare_parameter_if_not_declared(
-    node, name + ".lift_action_mode", rclcpp::ParameterValue(1)); // 보드 CN 코드: 1 싣기(올림), 0 내리기(내림), H 는 2 최대 높이
+    node, name + ".lift_action_mode", rclcpp::ParameterValue(1));
 
   node->get_parameter(name + ".marker_family", marker_family_);
   node->get_parameter(name + ".camera_frame", camera_frame_);
@@ -42,18 +47,17 @@ void TetraLiftDock::configure(
     "conveyor_sensor", 1,
     std::bind(&TetraLiftDock::conveyorSensorCallback, this, std::placeholders::_1));
 
-  apriltag_sub_ = node->create_subscription<apriltag_msgs::msg::AprilTagDetectionArray>(
-    "detections", 10,
-    std::bind(&TetraLiftDock::apriltagCallback, this, std::placeholders::_1));
-
   lift_client_ = node->create_client<interfaces::srv::ConveyorAutoMovement>("conveyor_auto_move_cmd");
+  // 도착·멈춤 때 0 속도. 도킹 서버와 같은 노드라 cmd_vel 리매핑(cmd_vel_nav2)을 따른다 (contact_stop.cpp 와 같음)
+  stop_pub_ = rclcpp::create_publisher<geometry_msgs::msg::Twist>(node->get_node_topics_interface(), "cmd_vel", rclcpp::QoS(1));
 
   configurePocket(node, name);
+  configureDetection(node, name);
 
   RCLCPP_INFO(
     node_->get_logger(),
-    "Configured TetraLiftDock plugin: family=%s, lift CN code=%d",
-    marker_family_.c_str(), lift_action_mode_);
+    "Configured TetraLiftDock plugin %s: detection_source=%s, family=%s, lift CN code=%d",
+    name.c_str(), detectionSourceName(detectionSource()), marker_family_.c_str(), lift_action_mode_);
 }
 
 void TetraLiftDock::conveyorSensorCallback(const std_msgs::msg::Int32::SharedPtr msg)
@@ -61,46 +65,36 @@ void TetraLiftDock::conveyorSensorCallback(const std_msgs::msg::Int32::SharedPtr
   current_conveyor_sensor_ = msg->data;
 }
 
-void TetraLiftDock::apriltagCallback(const apriltag_msgs::msg::AprilTagDetectionArray::SharedPtr msg)
-{
-  if (!msg->detections.empty()) {
-    latest_detected_tag_id_ = msg->detections[0].id;
-    tag_detected_ = true;
-  }
-}
-
 bool TetraLiftDock::getRefinedPose(geometry_msgs::msg::PoseStamped & pose, std::string id)
 {
-  if (pocket_mode_) {
-    return refineFromPocket(pose);
+  switch (detectionSource()) {
+    case DetectionSource::kLidar:
+      return refineFromPocket(pose);
+    case DetectionSource::kLidarLine:
+      return refineFromLine(pose);
+    default:
+      break;
   }
-  // 리프트 목표는 항상 마커 번호(dock id)로 온다. 비었을 때만 마지막 검출 태그를 쓴다 (구독 스레드가 쓰므로 한 번만 읽는다)
-  std::string target_frame = marker_family_ + id;
-  const int latest_tag = latest_detected_tag_id_.load();
-  if (id.empty() && latest_tag >= 0) {
-    target_frame = marker_family_ + std::to_string(latest_tag);
+  if (refineFromMarker(pose, id)) {
+    return true;
   }
-
-  if (tf2_buffer_->canTransform(pose.header.frame_id, target_frame, tf2::TimePointZero)) {
-    try {
-      auto tf = tf2_buffer_->lookupTransform(pose.header.frame_id, target_frame, tf2::TimePointZero);
-      pose.header.stamp = tf.header.stamp;
-      pose.pose.position.x = tf.transform.translation.x;
-      pose.pose.position.y = tf.transform.translation.y;
-      pose.pose.position.z = tf.transform.translation.z;
-      pose.pose.orientation = tf.transform.rotation;
-      return true;
-    } catch (const tf2::TransformException & ex) {
-      RCLCPP_WARN(node_->get_logger(), "TF lookup failed for tag %s: %s", target_frame.c_str(), ex.what());
-    }
-  }
-
   return SimpleNonChargingDock::getRefinedPose(pose, id);
 }
 
 bool TetraLiftDock::isDocked()
 {
-  bool docked = pocket_mode_ ? isDockedInPocket() : SimpleNonChargingDock::isDocked();
+  bool docked = false;
+  switch (detectionSource()) {
+    case DetectionSource::kLidar:
+      docked = isDockedInPocket();
+      break;
+    case DetectionSource::kLidarLine:
+      docked = isDockedAtLine();
+      break;
+    default:
+      docked = SimpleNonChargingDock::isDocked();
+      break;
+  }
   // 접근 중(아직 도킹 전)에 플래그를 내린다. 예전에는 한 번 올린 뒤 내리는 곳이 없어
   // docking_server 가 살아 있는 동안 두 번째 도킹부터 리프트가 움직이지 않았다
   if (!docked) {
@@ -113,6 +107,9 @@ bool TetraLiftDock::isDocked()
 
 bool TetraLiftDock::executeLiftAction()
 {
+  if (lift_action_mode_ < 0) {
+    return true;
+  }
   // 서비스가 아직 없으면 실행한 것으로 치지 않아 다음 isDocked 호출에서 다시 시도한다
   if (!lift_client_->service_is_ready()) {
     RCLCPP_WARN(node_->get_logger(), "Lift service not ready; will retry");

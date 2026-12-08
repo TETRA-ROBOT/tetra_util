@@ -90,7 +90,7 @@ geometry_msgs::msg::PoseStamped TetraChargingDock::getStagingPose(
     resetTagSearch();
     locked_yaw_valid_ = false;
     session_tag_id_.store(-1);
-    resetLineSession();
+    line_tracker_.resetSession();
   }
   // 라이다 모드는 등록된 도크 자세 + staging_x_offset 에서 시작한다. 홈은 1 m 넘으면 잘 안 보여 태그 staging 처럼 멀리서 축을 잡지 못한다
   if (!tag_staging_ || isLidarSource(detectionSource())) {

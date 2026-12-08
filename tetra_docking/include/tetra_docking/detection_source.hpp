@@ -93,4 +93,62 @@ inline std::string markerFrame(
   return prefixes[markerIndex(source)] + id;
 }
 
+/**
+ * 한 도크 인스턴스가 방식마다 쓰는 입력 토픽. 비면 그 방식은 이 인스턴스에서 쓸 수 없다.
+ * 충전 도크(TetraChargingDock)와 작업대 도크(TetraLiftDock)가 같은 판단을 쓴다. "lidar" 가 뜻하는 모양만 다르다:
+ * 충전 도크는 스테이션 V 자 홈(lidar_detection_topic), 작업대 도크는 ㄷ 자 포트(pocket_scan_topic)
+ */
+struct DetectionTopics
+{
+  std::string lidar;
+  /** 거부 이유에 쓸 lidar 파라미터 이름 (lidar_detection_topic | pocket_scan_topic) */
+  std::string lidar_param{"lidar_detection_topic"};
+  std::string line;
+  std::array<std::string, kMarkerKinds> markers;
+};
+
+/** @returns 이 인스턴스에서 그 방식을 쓸 수 없으면 이유, 쓸 수 있으면 빈 문자열 */
+inline std::string detectionSourceUnavailable(DetectionSource source, const DetectionTopics & topics)
+{
+  switch (source) {
+    case DetectionSource::kLidar:
+      return topics.lidar.empty() ?
+             "lidar detection is not configured for this dock (" + topics.lidar_param + " is empty)" : std::string();
+    case DetectionSource::kLidarLine:
+      return topics.line.empty() ? "line detection is not configured for this dock (line_scan_topic is empty)" : std::string();
+    case DetectionSource::kAruco:
+    case DetectionSource::kAlvar:
+      return topics.markers[markerIndex(source)].empty() ?
+             std::string(detectionSourceName(source)) + " markers are not configured for this dock (detection topic is empty)" :
+             std::string();
+    case DetectionSource::kTag:
+    default:
+      return std::string();
+  }
+}
+
+/**
+ * detection_source 파라미터 설정 요청 하나를 검사한다 (두 플러그인의 on-set-parameters 콜백이 같이 쓴다)
+ * @param is_string 파라미터 형식이 문자열인가
+ * @param value 문자열 값
+ * @param out 쓸 수 있으면 그 방식
+ * @returns 거부 이유. 받아들이면 빈 문자열
+ */
+inline std::string checkDetectionSourceValue(
+  bool is_string, const std::string & value, const DetectionTopics & topics, DetectionSource & out)
+{
+  if (!is_string) {
+    return "detection_source must be a string (tag | aruco | ar_track_alvar | lidar | lidar_line)";
+  }
+  const auto source = parseDetectionSource(value);
+  if (!source) {
+    return "detection_source must be tag, apriltag, aruco, ar_track_alvar, lidar or lidar_line";
+  }
+  const std::string unavailable = detectionSourceUnavailable(*source, topics);
+  if (unavailable.empty()) {
+    out = *source;
+  }
+  return unavailable;
+}
+
 }  // namespace tetra_docking

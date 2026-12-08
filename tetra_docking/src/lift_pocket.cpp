@@ -47,7 +47,6 @@ double frontOfRobotInPocket(const PocketPose & robot_in_pocket, const RectFootpr
 
 void TetraLiftDock::configurePocket(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name)
 {
-  const auto source = parseDetectionSource(declareAndGet<std::string>(node, name + ".detection_source", "tag"));
   scan_topic_ = declareAndGet<std::string>(node, name + ".pocket_scan_topic", "");
   pocket_frame_ = declareAndGet<std::string>(node, name + ".pocket_frame", "odom");
   pocket_params_.inner_width = declareAndGet<double>(node, name + ".pocket_inner_width", 1.0);
@@ -69,22 +68,26 @@ void TetraLiftDock::configurePocket(const rclcpp_lifecycle::LifecycleNode::Share
   pocket_scan_timeout_ = declareAndGet<double>(node, name + ".pocket_scan_timeout", 0.3);
   pocket_filter_coef_ = declareAndGet<double>(node, name + ".pocket_filter_coef", 0.3);
   clearance_side_reach_ = declareAndGet<double>(node, name + ".pocket_clearance_side_reach", 0.25);
+}
 
-  pocket_mode_ = source == DetectionSource::kLidar && !scan_topic_.empty();
-  if (source == DetectionSource::kLidar && scan_topic_.empty()) {
-    RCLCPP_ERROR(node->get_logger(), "%s: detection_source is lidar but pocket_scan_topic is empty, using tags", name.c_str());
-  }
-  if (!pocket_mode_) {
+// ㄷ 자 포트 방식일 때만 스캔을 받는다 (lift_detection.cpp setDetectionSource)
+void TetraLiftDock::setPocketActive(bool active)
+{
+  if (!active || scan_topic_.empty()) {
+    scan_sub_.reset();
+    std::lock_guard<std::mutex> lock(scan_mutex_);
+    latest_scan_.reset();
     return;
   }
-  scan_sub_ = node->create_subscription<sensor_msgs::msg::LaserScan>(
+  if (scan_sub_) {
+    return;
+  }
+  scan_sub_ = node_->create_subscription<sensor_msgs::msg::LaserScan>(
     scan_topic_, rclcpp::SensorDataQoS(),
     [this](const sensor_msgs::msg::LaserScan::SharedPtr msg) { scanCallback(msg); });
-  // 도킹 서버와 같은 노드라 cmd_vel 리매핑(cmd_vel_nav2)을 따른다 (contact_stop.cpp 와 같음)
-  stop_pub_ = rclcpp::create_publisher<geometry_msgs::msg::Twist>(node->get_node_topics_interface(), "cmd_vel", rclcpp::QoS(1));
   RCLCPP_INFO(
-    node->get_logger(), "%s: lidar pocket docking on %s, inner width %.3f m, leg %.3f m, insert depth %.3f m",
-    name.c_str(), scan_topic_.c_str(), pocket_params_.inner_width, pocket_params_.leg_length, insert_depth_);
+    node_->get_logger(), "Lift dock: lidar pocket docking on %s, inner width %.3f m, leg %.3f m, insert depth %.3f m",
+    scan_topic_.c_str(), pocket_params_.inner_width, pocket_params_.leg_length, insert_depth_);
 }
 
 void TetraLiftDock::scanCallback(const sensor_msgs::msg::LaserScan::SharedPtr msg)

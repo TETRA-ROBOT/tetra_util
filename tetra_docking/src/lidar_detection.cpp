@@ -52,26 +52,22 @@ void TetraChargingDock::setDetectionSource(DetectionSource source)
     RCLCPP_INFO(node_->get_logger(), "%s -> %s", lidar_param_name_.c_str(), detectionSourceName(source));
   }
   detection_source_ = source;
-  updateLineScanSubscription(source == DetectionSource::kLidarLine);
+  line_tracker_.setActive(source == DetectionSource::kLidarLine);
+}
+
+// 어느 방식을 쓸 수 있는지는 작업대 도크와 같은 판단이다 (detection_source.hpp detectionSourceUnavailable)
+DetectionTopics TetraChargingDock::detectionTopics() const
+{
+  DetectionTopics topics;
+  topics.lidar = lidar_detection_topic_;
+  topics.line = line_tracker_.scanTopic();
+  topics.markers = marker_topics_;
+  return topics;
 }
 
 std::string TetraChargingDock::detectionSourceUnavailable(DetectionSource source) const
 {
-  switch (source) {
-    case DetectionSource::kLidar:
-      return lidar_detection_topic_.empty() ?
-             "lidar detection is not configured for this dock (lidar_detection_topic is empty)" : "";
-    case DetectionSource::kLidarLine:
-      return line_scan_topic_.empty() ? "line detection is not configured for this dock (line_scan_topic is empty)" : "";
-    case DetectionSource::kAruco:
-    case DetectionSource::kAlvar:
-      return marker_topics_[markerIndex(source)].empty() ?
-             std::string(detectionSourceName(source)) + " markers are not configured for this dock (detection topic is empty)" :
-             "";
-    case DetectionSource::kTag:
-    default:
-      return "";
-  }
+  return tetra_docking::detectionSourceUnavailable(source, detectionTopics());
 }
 
 rcl_interfaces::msg::SetParametersResult TetraChargingDock::onDetectionSourceParameter(
@@ -83,24 +79,16 @@ rcl_interfaces::msg::SetParametersResult TetraChargingDock::onDetectionSourcePar
     if (param.get_name() != lidar_param_name_) {
       continue;
     }
-    if (param.get_type() != rclcpp::ParameterType::PARAMETER_STRING) {
+    const bool is_string = param.get_type() == rclcpp::ParameterType::PARAMETER_STRING;
+    DetectionSource source = detectionSource();
+    const std::string reason = checkDetectionSourceValue(
+      is_string, is_string ? param.as_string() : std::string(), detectionTopics(), source);
+    if (!reason.empty()) {
       result.successful = false;
-      result.reason = "detection_source must be a string (tag | aruco | ar_track_alvar | lidar | lidar_line)";
+      result.reason = reason;
       return result;
     }
-    const auto source = parseDetectionSource(param.as_string());
-    if (!source) {
-      result.successful = false;
-      result.reason = "detection_source must be tag, apriltag, aruco, ar_track_alvar, lidar or lidar_line";
-      return result;
-    }
-    const std::string unavailable = detectionSourceUnavailable(*source);
-    if (!unavailable.empty()) {
-      result.successful = false;
-      result.reason = unavailable;
-      return result;
-    }
-    setDetectionSource(*source);
+    setDetectionSource(source);
   }
   return result;
 }

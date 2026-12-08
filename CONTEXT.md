@@ -75,7 +75,8 @@
      카메라 마커는 종류마다 번호 토픽과 TF 접두사가 있다 (src/marker_sources.cpp): tag `detections`·`tag36h11:`, aruco `/dock_markers/aruco/detections`·`aruco:`,
      ar_track_alvar `/dock_markers/ar_track_alvar/detections`·`alvar:` (tetra_dock_markers 중계가 AprilTag 축으로 돌려 낸다). 최근 번호도 종류마다 따로 둔다.
      그래서 태그 staging·잠금·yaw 고정·언도킹 판단이 마커 종류와 상관없이 같은 코드다. 크기는 tag 면 tag_size, 마커면 `marker_size`(m, 관제가 목표마다 넣음).
-     **라이다 직선(lidar_line)** (src/line_detection.cpp, 계산 src/line_dock.cpp·test/test_line_dock.cpp): 이 방식일 때만 line_scan_topic(SensorDataQoS)을 구독하고
+     **라이다 직선(lidar_line)** (스캔·파라미터·선분 찾기·평활은 작업대 도크와 같이 쓰는 src/line_dock_tracker.cpp LineDockTracker, 충전 쪽 감싸기 src/line_detection.cpp,
+     계산 src/line_dock.cpp·test/test_line_dock.cpp): 이 방식일 때만 line_scan_topic(SensorDataQoS)을 구독하고
      getRefinedPose 안에서만 계산한다(노드를 더 띄우지 않음). 스캔을 그 시각의 기준 프레임으로 옮겨 틈(line_max_gap)으로 나누고 split-and-merge(line_split_distance) →
      전체 최소제곱 직선, 점 수·길이(line_min_length~line_max_length)·rms(line_max_rms)·거리(line_max_range)로 거른다. 도크 자세 = 선분 가운데 + 로봇 쪽 법선 × line_dock_distance
      + 선을 마주 본 쪽의 왼쪽 × line_dock_lateral, 방향 = 선을 바라보는 쪽(dock_backwards 면 + π) + line_dock_yaw. 기준(등록된 도크 자세, 이후 지난 검출)에서
@@ -90,7 +91,20 @@
   [ 3단계: 충전 패드 접촉 및 충전 전류 감지 ] (tetra_power_driver)
 ```
 
-## 리프트 포트(ㄷ 자) 라이다 도킹 (TetraLiftDock, H)
+## 작업대 도크 (TetraLiftDock: 싣기·내리기·워크스테이션)
+
+관제가 LOAD·UNLOAD·WORKSTATION 위치로 `tetra_lift_load_dock`·`tetra_lift_unload_dock` 을 요청한다. 2026-12-08 부터 모든 모델 navigation YAML 에 있다
+(예전에는 M·H 에만 있어 다른 모델은 그 위치로 도킹하면 dock plugin 을 못 찾았다).
+- **검출 방식**(src/lift_detection.cpp): 충전 도크와 같은 `detection_source` 값과 같은 판단(`detection_source.hpp` `DetectionTopics`·`checkDetectionSourceValue`, 테스트 있음).
+  관제가 작업대 위치마다 목표 직전에 SetParameters 로 넣는다 (그 작업대 도크 하나에만). 실행 중에 바꿀 수 있고, 토픽이 없는 방식은 이유와 함께 거부한다.
+  - 마커(tag·aruco·ar_track_alvar): `<접두어><마커 번호>` TF(충전 도크와 같은 `aruco_frame_prefix`·`alvar_frame_prefix`). `tag_tf_as_detection` 이면 충전 도크처럼
+    `external_detection_*` 를 적용해 도크 자세로 쓰고(H·MH·EDU·S·SM), 끄면 예전처럼 마커 자세 그대로(M). 이제 `dock_pose_` 를 채워 도착 판정이 된다(예전에는 비어 있어 판정이 안 됐다).
+  - `lidar` = **ㄷ 자 포트**(아래, `pocket_scan_topic`). 충전 도크의 V 자 홈이 아니다. 그 모드일 때만 스캔을 구독한다.
+  - `lidar_line`: 충전 도크와 같은 LineDockTracker. 처음 기준은 등록된 작업대 위치, 놓치면 `line_lost_timeout`(1 s) 동안 마지막 자세, 도착은 `line_docking_threshold`(0.02 m).
+- `marker_size` 도 선언만 한다(관제가 충전 도크와 같은 요청 모양으로 넣는다).
+- `lift_action_mode` 음수면 도착해도 CN 을 보내지 않는다 (리프트가 적재 장치가 아닌 MH 허리·리프트 없는 EDU·S·SM, 관제가 장치를 움직인다).
+
+## 리프트 포트(ㄷ 자) 라이다 도킹 (TetraLiftDock detection_source: lidar, H)
 
 `detection_source: lidar` + `pocket_scan_topic` 이면 태그 대신 스캔으로 포트 두 다리 안쪽 면을 직선으로 맞춰 입구·축을 구하고
 (`src/pocket_detection.cpp`, 순수 계산·`test/test_pocket_detection.cpp`), 입구에서 `pocket_insert_depth` 안쪽을 도크 자세로 낸다 (`src/lift_pocket.cpp`).
@@ -109,7 +123,7 @@
   `include/tetra_docking/dock_geometry.hpp`(태그 → 도크 오프셋 회전), `src/tag_view.cpp`(영상 투영·표본 평균),
   `src/direct_staging_plan.cpp`(staging 직접 주행의 회전·직진·회전, 충돌 검사 표본), `src/tag_select.cpp`(도킹할 태그 고르기),
   `src/pocket_detection.cpp`(리프트 포트 검출·진입 여유·스캔 끊김), `src/line_dock.cpp`(라이다 직선 추출·직선 기준 도크 자세),
-  `include/tetra_docking/detection_source.hpp`(검출 방식 이름·마커 프레임).
+  `include/tetra_docking/detection_source.hpp`(검출 방식 이름·마커 프레임·인스턴스마다 쓸 수 있는 방식).
   `colcon test --packages-select tetra_docking` (`test/`, ament_cmake_gtest).
 - 로봇에 명령을 내거나 TF 를 읽는 쪽은 `tag_search.cpp`, `refined_pose.cpp`, `tag_dock_estimate.cpp`, `tag_staging.cpp`, `direct_staging.cpp` 다.
   새 계산을 넣을 때는 위 순수 함수 쪽에 두고 테스트를 붙인다.
