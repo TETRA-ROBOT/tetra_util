@@ -22,7 +22,12 @@ from tetra_drop_detection.step_edges import StepParams, detect_steps  # noqa: E4
 MOUNTS = {
     'h': np.array([0.397, 0.0, 0.195]),
     'mh': np.array([0.366, 0.02, 0.203]),
+    # S (2026-12-09): base_link 0.1 + camera1_link (0.1347, 0, 0.1344). Not measured on a real S yet
+    's': np.array([0.1347, 0.0, 0.2344]),
 }
+# M is not supported: base_link 0.1005 + camera1_link (0.1749, 0, 0) = 0.10 m above the floor, grazing it at 4-7 deg
+# at 1-1.5 m. Noise-free ray-casts pass, but with depth noise one frame misses the 15 cm step up (riser above the camera)
+# and real D455 depth at such angles has holes the ray-cast does not model (README model table).
 ROTATION = optical_rotation(0.0)
 # drop_node.py defaults (the camera-specific ones differ from the Husky)
 PARAMS = StepParams(max_depth=2.95, lower_ground_window=0.30)
@@ -89,8 +94,13 @@ def test_drivable_ground_is_not_marked(model, name, terrain) -> None:
     assert marks_between(marks, 0.0, 4.0, half_width=3.0) == 0, f'{model} {name}'
 
 
-@pytest.mark.parametrize('model', sorted(MOUNTS))
-@pytest.mark.parametrize('name,terrain,edge', EDGES)
+# S camera sits 0.26 m further back than the H one: a 1 m cliff 1.5 m ahead of base is 1.37 m from the camera,
+# beyond cliff_range (1.3 m) with no lower floor in view, so it is found from base 1.4 m (frame sequences in test_pipeline.py)
+EDGE_CASES = [(model, *edge) for model in sorted(MOUNTS) for edge in EDGES if (model, edge[0]) != ('s', '1 m cliff')]
+EDGE_CASES.append(('s', '1 m cliff at the S cliff range', step(-1.0, 1.35), 1.35))
+
+
+@pytest.mark.parametrize('model,name,terrain,edge', EDGE_CASES)
 def test_steps_and_drop_offs_are_marked_at_the_edge(model, name, terrain, edge) -> None:
     camera = MOUNTS[model]
     marks, _ = detect_steps(cloud(terrain, camera), FLOOR, ROTATION, camera, PARAMS, D455_DECIMATED)
@@ -99,8 +109,9 @@ def test_steps_and_drop_offs_are_marked_at_the_edge(model, name, terrain, edge) 
 
 
 @pytest.mark.parametrize('seed', range(5))
-def test_depth_noise_keeps_flat_floor_clean_and_edges_found(seed: int) -> None:
-    camera = MOUNTS['h']
+@pytest.mark.parametrize('model', ['h', 's'])
+def test_depth_noise_keeps_flat_floor_clean_and_edges_found(model: str, seed: int) -> None:
+    camera = MOUNTS[model]
     for terrain in (flat, ramp(8.0), step(0.05, 1.5), step(-0.05, 1.5)):
         marks, _ = detect_steps(cloud(terrain, camera, 0.008, seed), FLOOR, ROTATION, camera, PARAMS, D455_DECIMATED)
         assert marks.shape[0] == 0
@@ -114,9 +125,10 @@ def _polar(points: np.ndarray, camera: np.ndarray):
     return np.hypot(offset[:, 0], offset[:, 1]), np.degrees(np.arctan2(offset[:, 1], offset[:, 0]))
 
 
-def test_narrow_floor_holes_are_not_drop_offs() -> None:
+@pytest.mark.parametrize('model', ['h', 's'])
+def test_narrow_floor_holes_are_not_drop_offs(model: str) -> None:
     """No depth under light reflections / at grazing angles (radial streaks, like the Husky's floor)."""
-    camera = MOUNTS['h']
+    camera = MOUNTS[model]
     points = cloud(flat, camera)
     ranges, bearings = _polar(points, camera)
     streaks = np.zeros(len(points), dtype=bool)
@@ -127,9 +139,10 @@ def test_narrow_floor_holes_are_not_drop_offs() -> None:
     assert marks.shape[0] == 0
 
 
-def test_mirror_points_below_a_glossy_floor_are_not_lower_ground() -> None:
+@pytest.mark.parametrize('model', ['h', 's'])
+def test_mirror_points_below_a_glossy_floor_are_not_lower_ground(model: str) -> None:
     rng = np.random.default_rng(3)
-    camera = MOUNTS['h']
+    camera = MOUNTS[model]
     points = cloud(flat, camera)
     ranges, bearings = _polar(points, camera)
     hole = (ranges > 1.2) & (ranges < 1.6) & (np.abs(bearings) < 15.0)
@@ -140,9 +153,10 @@ def test_mirror_points_below_a_glossy_floor_are_not_lower_ground() -> None:
     assert marks.shape[0] == 0
 
 
-def test_wall_right_ahead_is_not_a_drop_off() -> None:
+@pytest.mark.parametrize('model', ['h', 's'])
+def test_wall_right_ahead_is_not_a_drop_off(model: str) -> None:
     """The H on its charger sees the station / wall 0.2-0.4 m ahead and almost no floor (live 2026-12-09)."""
-    camera = MOUNTS['h']
+    camera = MOUNTS[model]
     for at in (0.7, 1.0, 1.6):
         marks, _ = detect_steps(cloud(step(1.5, at), camera), FLOOR, ROTATION, camera, PARAMS, D455_DECIMATED)
         assert marks_between(marks, 0.0, at - 0.1, half_width=3.0) == 0, at

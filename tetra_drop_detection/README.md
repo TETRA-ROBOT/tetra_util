@@ -29,12 +29,30 @@ Husky 는 `tetra_drop_detection` 에 exec_depend 합니다. 검출을 고치면 
 |---|---|---|---|---|
 | H | RealSense D455, `/camera1/depth/color/points` (브링업 기본 켬) | 0.397 m, 0.195 m, 0° | 카메라 앞 0.31 m = base 0.71 m (앞 범퍼 0.434 m 에서 0.28 m 앞) | **예** |
 | MH | RealSense D455, 같은 토픽 (기본 켬) | 0.366 m, 0.203 m, 0° | base 약 0.69 m | **예** |
-| M | RealSense (브링업 `use_realsense` 기본 false), 점구름 꺼짐 | 0.175 m, 0.10 m, 0° | base 약 0.33 m 이지만 1 m 에서 바닥을 5.7° 로 스침 | 아니오 (카메라가 기본으로 꺼져 있고 너무 낮음) |
-| S | RealSense (점구름 꺼짐), MID360 은 3D 브링업에서만 | 0.135 m, 0.234 m, 0° | base 약 0.50 m | 아니오: 점구름을 켜면 `navigation_s.yaml` STVL 이 같이 바뀜 (실기 확인 뒤) |
+| M | RealSense, 같은 토픽 (2026-12-09 부터 기본 켬) | 0.175 m, 0.10 m, 0° | base 0.34 m 이지만 1 m 에서 바닥을 6.9°, 1.5 m 에서 4.3° 로 스침 | 아니오 (너무 낮음, 아래) |
+| S | RealSense, 같은 토픽 (2026-12-09 부터 기본 켬), MID360 은 3D 브링업에서만 | 0.135 m, 0.234 m, 0° | base 0.51 m (1 m 에서 15.2°) | **예** (2026-12-09, 실기 미시험) |
 | EDU | Kanavi R270 `/points2` (1 채널, 수평 0.27 m) + RealSense(도킹 컬러용, 점구름 꺼짐) | R270 은 바닥을 못 봄 | — | 아니오 |
 | SM | Kanavi R270 (1 채널) + RealSense(깊이 꺼짐) | — | — | 아니오 |
 
-R270 은 수직 1 채널(시야 1°)이라 바닥을 볼 수 없습니다. EDU·S 는 RealSense 점구름을 켜면 하드웨어로는 가능하지만 이 변경에서는 켜지 않았습니다.
+R270 은 수직 1 채널(시야 1°)이라 바닥을 볼 수 없습니다. EDU 는 RealSense 점구름을 켜면 하드웨어로는 가능하지만 켜지 않았습니다.
+
+**M·S 평가 (2026-12-09, 광선 추적, URDF 장착값, 처음 찍히는 거리 = 모서리의 base x)**: 아래는 0.05 m/프레임(0.75 m/s)으로 다가가며 정지 다각형 min_points 6 이 처음 넘는 거리.
+깊이 잡음(0.8 %·z²) 시퀀스도 거의 같다 (괄호).
+
+| 모델 | 15 cm 내림 턱 | 낭떠러지 1 m | 15 cm 올림 턱 | 정지 다각형 앞 끝 (0.45 m/s 이상) | 1 m/s 로 다가갈 때 범퍼 앞 여유 |
+|---|---|---|---|---|---|
+| H | 1.80 (1.90) | 1.70 (1.65) | 2.60 (2.95) | 1.15 | 약 0.1 m |
+| S | 1.70 (1.75) | 1.40 (1.35) | 2.50 (2.60) | 0.87 | 0.87 − 0.60 − 0.1675 = 약 0.10 m |
+| M | 1.55 (1.55) | 1.55 (1.55) | 2.30 (2.40) | 0.92 | 0.92 − 0.60 − 0.22 = 약 0.10 m |
+
+1 m/s 최악 정지거리 0.60 m 는 navigation_s.yaml collision_monitor 주석의 MH 식이다 (M·S 실측 아님). desired_linear_vel 0.8 이면 여유가 약 0.3 m 다.
+S 낭떠러지는 카메라가 H 보다 0.26 m 뒤에 있어 `cliff_range` 1.3 m(카메라 기준)가 base 1.43 m 까지라 한 프레임으로는 base 1.4 m 부터 찍힌다 (1.5 m 는 아래 바닥이 안 보여 못 찍음).
+평지·경사 8°·15°·5 cm 턱·3 cm 문턱·잡음·좁은 깊이 구멍·거울 점·바로 앞 벽은 S 도 표시 0 이다 (`test_step_edges_tetra.py`).
+
+**M 을 넣지 않은 이유**: 깨끗한 광선 추적 숫자는 S 와 비슷하지만 (1) 카메라가 바닥에서 0.10 m 라 1~1.5 m 바닥을 4~7° 로 스친다. 광선 추적은 깊이가 늘 나온다고 보지만
+D455 는 이 각도에서 바닥 깊이가 크게 비고, 비면 30 cm 폭 구멍이 낭떠러지로 찍힐 수 있다 (H 는 8~11°). (2) 잡음을 넣은 한 프레임 시험에서 15 cm 올림 턱을 5 번 중 4 번 3 표시 미만으로 놓친다 (S·H 는 5 번 모두 6 표시)
+(턱 윗면이 카메라보다 높아 앞면만 보인다. 연속 프레임 기억으로는 2.4 m 에서 찍혔다). (3) 노드의 카메라 높이 검사(`camera_height_ok`, 0.1 m 이상)를 0.5 mm 차로 넘어 TF 가 조금만 달라도 노드가 프레임을 버린다.
+M URDF 의 카메라 높이(base_link 와 같은 0.1005 m)는 실측이 아닐 수 있다: 실제 M 에서 TF 를 재고 더 높으면 다시 평가한다.
 
 정지 여유 (H, 광선 추적 한 프레임, 모서리의 base x): 낭떠러지 0.8~1.7 m, 15 cm 내림 턱 0.8~1.8 m, 15 cm 올림 턱 0.8~1.9 m(띄엄띄엄 2.6 m 까지)에서 찍힙니다.
 내림은 카메라에서 `cliff_range` 1.3 m 안이거나 아래 바닥이 보여야 하는데, 카메라가 낮아 1.8 m 너머에서는 아래 바닥 줄이 모자랍니다.
@@ -57,7 +75,7 @@ RPP 충돌 검사(costmap)가 그 전에 감속·정지시키는 것은 실기�
 
 `tetra_navigation2/launch/navigation_launch.py` → `drop_detection_setup.py`:
 
-- 런치 인자 `drop_detection:=true` (기본값은 환경변수 `TETRA_DROP_DETECTION`, 없으면 **false**). 허용 모델은 h·mh 뿐이고 다른 모델은 거부 로그만 남깁니다.
+- 런치 인자 `drop_detection:=true` (기본값은 환경변수 `TETRA_DROP_DETECTION`, 없으면 **false**). 허용 모델은 h·mh·s 뿐이고 다른 모델은 거부 로그만 남깁니다.
 - 켜면 `drop_detector` 노드를 띄우고 `params/drop_detection/enabled.yaml` 로 collision_monitor 의 `drop_cloud` 소스를 켭니다.
 - local·global costmap `obstacle_layer` 의 `drop_cloud` 는 모델 YAML 에 늘 있습니다(표시만, 지우기 없음). 노드가 없으면 조용할 뿐입니다.
 - **켜면 카메라가 Nav2 정지 조건이 됩니다**: 점구름이 1 s 넘게 끊기면 collision_monitor 가 세웁니다 (일부러, 죽은 카메라를 "턱 없음"으로 보지 않게). 노드는 5 s 마다 경고를 남깁니다.
@@ -73,11 +91,12 @@ TETRA 카메라는 Husky 보다 낮고 수평이라 1~1.3 m 바닥을 8~11° 로
 3. 경사로(입구 램프)·문턱(2~3 cm)·케이블 덮개: 서지 않아야 한다.
 4. **도킹**: 충전기 앞면이 올라가는 턱으로 찍힌다 (실기 녹화 재생: base x 0.78 m 에 표시 2~4 개). 라이다가 이미 보는 자리와 같지만 켠 상태로 도킹·작업대 도킹이 끝까지 되는지 본다.
 5. CPU: 노드가 프레임마다 numpy 로 처리한다 (H 녹화 재생 15 Hz 를 따라감). 실기에서 `top` 으로 본다. 켜면 H 는 RealSense 점구름을 계속 만든다.
+6. **S**: 위 1~5 를 S 에서도 본다. S 는 앞으로 도킹하므로 켠 채 충전기 앞면 표시와 도킹이 끝까지 되는지, 실제 TF(camera1 높이 0.234 m)가 URDF 와 같은지.
 
 ## 시험
 
 ```bash
-cd ros/src/tetra_util/tetra_drop_detection && python3 -m pytest test/      # 광선 추적 H·MH 장착, 잡음, 광택 구멍·거울 점, 연속 프레임 기억 (약 80 초)
+cd ros/src/tetra_util/tetra_drop_detection && python3 -m pytest test/      # 광선 추적 H·MH·S 장착, 잡음, 광택 구멍·거울 점, 연속 프레임 기억 (약 3.5 분)
 cd ros/src/tetra_dependency/tetra_husky && python3 -m pytest test/          # Husky 장착 (같은 검출 코드)
 cd ros/src/tetra_config && python3 -m pytest tetra_bringup/test/test_drop_detection.py   # Nav2 연결·런치 선택
 ```
