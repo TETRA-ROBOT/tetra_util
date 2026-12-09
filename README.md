@@ -23,6 +23,7 @@
 
 - **`tetra_docking`**: Nav2 docking_server 에 끼우는 도킹 플러그인. AprilTag(또는 라이다 V 홈)를 보고 충전 스테이션에 붙고, 리프트 포트에 들어갑니다.
 - **보정 도구 2개**: 웹 관제 관리자 화면이 열 때만 띄웁니다. 카메라 내부 파라미터(`tetra_camera_calibration`), 바퀴 오도메트리 배율(`tetra_odom_calibration`).
+- **턱·낭떠러지 감지**: 앞 RealSense 점구름에서 10 cm 이상 턱·계단·낭떠러지를 찾아 Nav2 장애물로 냅니다(`tetra_drop_detection`, H·MH, 기본 꺼짐). Husky 와 같은 검출 코드입니다.
 - **위치·방향 지킴이 2개**: AMCL 이 위치를 잃으면 스캔으로 다시 잡고(`tetra_relocalization`), 바퀴가 서 있는 동안 자이로 영점 오차가 EKF 로 새지 않게 막습니다(`tetra_imu_gate`).
 
 <p align="center"><img src="docs/images/docking_sequence.svg" width="880" alt="충전 도킹 4단계 애니메이션: staging 이동, 태그 찾기, 정밀 접근, 접점 정지"></p>
@@ -45,7 +46,7 @@ flowchart LR
 
 1. 빌드합니다 (워크스페이스 루트).
    ```bash
-   colcon build --symlink-install --packages-select tetra_docking tetra_relocalization tetra_imu_gate tetra_camera_calibration tetra_odom_calibration
+   colcon build --symlink-install --packages-select tetra_docking tetra_relocalization tetra_imu_gate tetra_camera_calibration tetra_odom_calibration tetra_drop_detection
    source install/setup.bash
    ```
 2. 따로 띄울 것은 없습니다. 브링업·내비게이션 런치가 필요한 것을 띄웁니다.
@@ -62,6 +63,7 @@ flowchart LR
 | `tetra_docking/` | 충전 스테이션·리프트 포트 도킹 (C++, opennav_docking 플러그인) | `tetra_docking::TetraChargingDock`, `tetra_docking::TetraLiftDock` | [CONTEXT.md](CONTEXT.md) |
 | `tetra_relocalization/` | AMCL 이 위치를 잃으면 스캔-지도 맞춤으로 `/initialpose` | `auto_relocalizer` | [README](tetra_relocalization/README.md) |
 | `tetra_imu_gate/` | 바퀴가 서 있는 동안 `imu/data` 를 EKF 로 넘기지 않음 (M) | `imu_standstill_gate` | `tetra_imu_gate/gate.py` 주석 |
+| `tetra_drop_detection/` | 10 cm 이상 턱·계단·낭떠러지 → Nav2 장애물 점구름 (H·MH, `drop_detection:=true`). Husky `front_obstacles` 도 이 검출 코드를 씀 | `drop_detector` | [README](tetra_drop_detection/README.md) |
 | `tetra_camera_calibration/` | 체커보드로 카메라 내부 파라미터를 재고 `set_camera_info` 로 적용 | `calibrator` | 아래 표 |
 | `tetra_odom_calibration/` | 천천히 직진·회전시키고 스캔 맞춤으로 바퀴 오도메트리 배율 측정·적용 | `calibrator` | [README](tetra_odom_calibration/README.md) |
 | `etc/img/` | 로봇 원본 GIF (`m.gif`, `s.gif`). README 는 `docs/images/` 의 줄인 사본을 씁니다 | - | - |
@@ -108,6 +110,7 @@ flowchart LR
 | `tetra_docking` (TetraChargingDock) | `docking_status`(Int32, 전원 드라이버), `bumper_data`(설정 시), 태그 TF `tag36h11:<id>`, `camera_info_topic`, `lidar_detection_topic`(lidar 모드) | 도킹 중 속도(접점 정지 0 속도), staging 자세 | docking_server 의 `DockRobot`·`UndockRobot` 액션 안에서 동작 |
 | `tetra_relocalization` (`auto_relocalizer`) | `map`, `scan`, `odom`, `initialpose` | `initialpose`, `~/scan_match_ratio`(Float32), `~/event`(JSON String) | 클라이언트: `request_nomotion_update`, `amcl/get_state` |
 | `tetra_imu_gate` (`imu_standstill_gate`) | `odom`, `imu/data` | `imu/data_gated`, `~/imu_blocked`(Bool, latched) | 파라미터 `standstill_velocity` 1e-4, `settle_time` 0.5 s, `odom_timeout` 0.5 s |
+| `tetra_drop_detection` (`drop_detector`) | `cloud`(H·MH `/camera1/depth/color/points`), `camera_info`, TF | `obstacles`(`/drop_detection/obstacles`, base_footprint, 프레임마다, 빈 것도) | `~/clear_memory`(Trigger). 주행 런치가 `drop_detection:=true` 일 때만 띄움 |
 | `tetra_camera_calibration` (실행 `calibrator`, 노드 `camera_calibrator`) | `/camera/image_raw`, `/camera/camera_info` | - | 클라이언트: `/camera/set_camera_info`. HTTP 127.0.0.1:8091 `GET /status`, `/stream`(MJPEG), `POST /capture`, `/calibrate`, `/apply`, `/reset`, `/restore-default`, `/auto`. 요청이 10분 없으면 스스로 끝남 |
 | `tetra_odom_calibration` (실행 `calibrator`, 노드 `odom_calibrator`) | `scan`, `odom` | `cmd_vel_manual` (0.15 m/s, 0.4 rad/s) | 파라미터 클라이언트 `/tetra_wheel_driver`. HTTP 127.0.0.1:8092 `GET /status`, `POST /straight`, `/rotation`, `/stop`, `/apply`, `/restore-default`, `/clear` |
 
