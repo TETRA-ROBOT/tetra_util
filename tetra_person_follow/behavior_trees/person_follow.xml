@@ -1,0 +1,27 @@
+<!--
+  사람 따라가기 (TETRA). Nav2 Jazzy follow_point.xml 을 바탕으로 했다.
+  - 관제 API 가 NavigateToPose(behavior_tree = 이 파일)로 처음 목표를 보내고, 사람이 움직이면 goal_update 토픽으로 새 목표를 준다.
+    목표는 API 가 이미 사람보다 'distance' 만큼 앞(로봇 쪽)에 둔다. 그래서 follow_point 의 TruncatePath 는 뺐다 (두 번 줄이면 너무 멀리 선다).
+  - 다시 계획이 한 번 실패해도(사람이 벽에 붙음 등) 직전 경로로 계속 간다 (ForceSuccess). 첫 계획이 실패하면 경로가 없어 FollowPath 가 실패하고 목표가 끝난다.
+  - 목표에 닿아도 끝내지 않는다 (KeepRunningUntilFailure). 멈추는 것은 API 의 취소(gotoCancel)다.
+  - 복구 동작(Spin·BackUp)은 넣지 않는다: 사람 옆에서 돌거나 후진하지 않게.
+  - 장애물 회피·collision_monitor·비상정지는 평소 주행과 같은 controller_server·costmap 을 지난다.
+-->
+<root BTCPP_format="4" main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <PipelineSequence name="FollowPerson">
+      <ControllerSelector selected_controller="{selected_controller}" default_controller="FollowPath" topic_name="controller_selector"/>
+      <PlannerSelector selected_planner="{selected_planner}" default_planner="GridBased" topic_name="planner_selector"/>
+      <RateController hz="2.0">
+        <ForceSuccess>
+          <GoalUpdater input_goal="{goal}" output_goal="{updated_goal}">
+            <ComputePathToPose goal="{updated_goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
+          </GoalUpdater>
+        </ForceSuccess>
+      </RateController>
+      <KeepRunningUntilFailure>
+        <FollowPath path="{path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}"/>
+      </KeepRunningUntilFailure>
+    </PipelineSequence>
+  </BehaviorTree>
+</root>
