@@ -35,7 +35,8 @@ bool TetraChargingDock::isApproachCoasting() const
 // 콜백에서 0 을 낸 직후 도킹 서버가 그 주기의 명령을 한 번 더 낼 수 있어, 다음 확인에서 다시 0 을 낸다
 void TetraChargingDock::stopOnContact()
 {
-  if (!contact_stop_pub_ || current_docking_status_ < contact_status_val_ || !isApproachCoasting()) {
+  // 접점 뒤 범퍼 풀기(contact_settle.cpp)가 모는 동안은 그 명령을 0 으로 덮지 않는다
+  if (!contact_stop_pub_ || settle_active_ || current_docking_status_ < contact_status_val_ || !isApproachCoasting()) {
     return;
   }
   contact_stop_pub_->publish(geometry_msgs::msg::Twist());

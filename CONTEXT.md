@@ -43,6 +43,8 @@
      bumper_topic 이 켜져 있으면 접점 없이 앞 범퍼가 bumper_grace 넘게 눌릴 때 905 로 멈춘다 (src/bumper_guard.cpp)
      접근 중(마지막 getRefinedPose 1 초 안) docking_status 가 contact_status_val 이상이 되면 바로 0 속도를 낸다 (src/contact_stop.cpp).
      도킹 서버는 접점을 보면 루프를 빠져나갈 뿐 0 을 내지 않아, 휠 드라이버 cmd_vel_timeout(0.5 s) 동안 약 2 cm 를 더 밀어 스테이션이 밀렸다
+     그래도 1~2 cm 굴러 범퍼가 눌린 채 서면 contact_backoff(H·MH)가 waitForCharge 안에서 범퍼가 풀릴 때까지 물러난다 (아래 "범퍼 접촉 도킹과 접점 뒤 범퍼 풀기")
+     bumper_as_contact 를 켠 도크는 접점 대신 범퍼 눌림이 도착이다 (같은 절)
      dock_offset_x/_y/_yaw (관제 관리자 설정 '도킹 영점', 도킹 직전에 API 가 넣음) 로 태그 기준 도크 자세를 로봇마다 옮긴다 (src/dock_offset.cpp)
      접근 속도는 플러그인이 아니라 docking_server 의 opennav_docking Controller(graceful)가 정한다. 관제가 도킹 목표 직전에 controller.v_linear_max /
      v_linear_min / slowdown_radius 를 관리자 설정 '도킹 속도'·'감속 시작 거리'로 넣어 도크 앞에서 남은 거리에 비례해 줄인다 (TetraSingleManagement dock-speed.ts).
@@ -85,6 +87,7 @@
      + 선을 마주 본 쪽의 왼쪽 × line_dock_lateral, 방향 = 선을 바라보는 쪽(dock_backwards 면 + π) + line_dock_yaw. 기준(등록된 도크 자세, 이후 지난 검출)에서
      line_match_distance(0.5 m)·line_match_yaw(0.6 rad) 안의 가장 가까운 후보만 쓰고 line_filter_coef 로 평활한다. 못 찾으면 blind approach.
      거리·좌우·각도·길이와 marker_size 는 실행 중에 바꿀 수 있다(onLineParameters). 언도킹은 V 홈처럼 기억한 자리로 판단한다(isLineDockAhead, 첫 스캔을 1 s 기다림)
+     관제 관리자 '라이다 도킹 설정'이 선분 찾기·dockPoseFromLine 을 TypeScript 로 똑같이 옮겨 쓴다(TetraSingleManagement tetra-single-api lib/robot/lidar-dock/). line_dock.cpp 를 고치면 그쪽도 고친다.
      어느 태그를 볼지(src/tag_dock_estimate.cpp dockTagFrame, 계산은 src/tag_select.cpp): dock id(마커 번호)가 있으면 그 태그만 본다.
      getStagingPose 는 id 를 받지 않고 검출 목표는 id 가 비어 있어, 그때는 최근 보인 태그 중 목표 도크 자세에 가장 가까운 것을 골라
      그 도킹 동안(재시도 포함) 계속 쓴다. 예전에는 staging 추정·멈춰서 확인·yaw 고정이 마지막 검출의 첫 태그를 써서 충전기 두 대가
@@ -93,6 +96,31 @@
               ▼
   [ 3단계: 충전 패드 접촉 및 충전 전류 감지 ] (tetra_power_driver)
 ```
+
+## 범퍼 접촉 도킹과 접점 뒤 범퍼 풀기 (2026-12-10)
+
+**범퍼 접촉 도킹**(`bumper_as_contact`, 충전 도크 `src/bumper_contact.cpp`, 작업대 도크 `src/lift_bumper.cpp`, 공용 ROS 쪽 `src/bumper_contact_tracker.cpp`,
+순수 판단 `include/tetra_docking/bumper_contact.hpp`·`test/test_bumper_contact.cpp`): 충전 신호(docking_status)가 없는 도크(작업대, 신호선이 끊긴 충전기)는
+도킹 방향 범퍼(`bumper_mask`, 앞 1·M 뒤 8) 눌림을 도착으로 본다. 관제가 도킹 위치 설정 '범퍼로 도킹 확인'으로 목표 직전에 켜고 끈다(TetraSingleManagement `dock-bumper-contact.ts`).
+`bumper_topic` 이 빈 인스턴스(S·SM)는 켜는 요청을 이유와 함께 거부한다.
+- 켜면 자세 판정(docking_threshold·docked_by_depth·포트 깊이)을 쓰지 않는다. 기준은 getRefinedPose 가 돌려준 도크 자세(감싸서 남김, 마지막 구간 보정은 옆으로만 옮겨 깊이는 같다).
+- 도크 축 깊이가 도크 자세 `bumper_contact_window`(0.15 m) 앞보다 깊고 옆으로 0.3 m 안에서 `bumper_contact_hold`(0.1 s) 넘게 눌리면 도착 + 0 속도. 충전 도크는 isCharging 도 참(신호를 기다리지 않음).
+- 그보다 앞에서 눌리면 다른 것에 닿은 것: 충전 도크는 예전 bumper_guard(bumper_grace 뒤 905), 작업대 도크는 getRefinedPose 에서 바로 0 속도 + 905.
+- 접근 중(기준 자세 0.25 s 안) 도크 자세를 `bumper_contact_overtravel`(0.05 m) 넘게 지나도 안 눌리면 0 속도 + 905. 도킹 서버는 목표를 0.25 m 더 안쪽에 둬 v_linear_min 으로 계속 민다.
+- 접근 속도는 플러그인이 못 바꾼다(도킹 중 파라미터 mutex). 관제가 이 목표만 도크 자세에서 0.02 m/s 가 되게 제어기 값을 넣는다. 휠 드라이버 bumper_stop 은 눌린 동안 전진을 막는다.
+- 언도킹: Jazzy 는 먼저 isDocked 를 본다. 범퍼가 눌려 있으면(접근 중이 아니라 지나침 검사는 없음) 도크에 있는 것으로 보고 staging 까지 후진한다.
+
+**접점 뒤 범퍼 풀기**(`contact_backoff`, 충전 도크 `src/contact_settle.cpp`, 상태 기계 `src/contact_settle_plan.cpp`·`test/test_contact_settle.cpp`, H·MH 켬):
+접점이 온 뒤 바퀴가 1~2 cm 더 굴러 범퍼가 눌린 채 서는 일(웹 범퍼 경고·LED 보라)을 없앤다.
+- 어디서: Jazzy 도킹 서버는 isDocked(접점) 뒤 waitForCharge 에서 controller_frequency 로 isCharging 만 부르고 속도를 내지 않는다(성공·취소 때 0 을 낸다).
+  isCharging 이 주기마다 한 걸음 몰고, 끝날 때까지 "충전 아님"을 돌려준다. 그래서 성공은 범퍼가 풀린 뒤에만 나가고 서버와 명령이 다투지 않는다.
+  isDocked 로 버티는 방법은 그 사이 서버가 getRefinedPose·제어기로 계속 앞으로 밀어 쓰지 않았다.
+- 순서: 0.3 s 서서 기다림 → 범퍼가 안 눌렸으면 끝(움직이지 않음) → `contact_backoff_speed`(0.02 m/s)로 범퍼 반대쪽으로 → 풀리면 0.2 s 확인 → 끝.
+  접점이 0.1 s 넘게 끊기면 도크 쪽으로 되돌아가 접점이 오면 끝. 범퍼가 눌린 채 접점이 끊기면 더 움직이지 않는다(휠 드라이버가 눌린 쪽을 막아 되돌아갈 수 없다).
+  상한 `contact_backoff_max`(0.03 m)·`contact_backoff_timeout`(4 s, wait_charge_timeout 8 s 안), 거리는 `contact_backoff_frame`(odom) TF 로 잰다.
+- 이번 접근에서 한 번, 접근 명령으로 막 구르던 때(contact_stop 과 같은 1 s 창)에만 시작한다. 충전기에 서 있다가 받은 목표의 확인에서는 움직이지 않는다.
+  서버가 0.2 s 넘게 isCharging 을 안 부르면(취소·끝) 그만둔다. 도는 동안 contact_stop 의 0 속도는 내지 않는다(settle_active_).
+- EDU(범퍼·접점이 거의 같이 닿음)·M(후진 도킹, 뒤 범퍼에서 앞으로)은 실기 확인 전이라 끔.
 
 ## 작업대 도크 (TetraLiftDock: 싣기·내리기·워크스테이션)
 
@@ -126,7 +154,8 @@
   `include/tetra_docking/dock_geometry.hpp`(태그 → 도크 오프셋 회전), `src/tag_view.cpp`(영상 투영·표본 평균),
   `src/direct_staging_plan.cpp`(staging 직접 주행의 회전·직진·회전, 충돌 검사 표본), `src/tag_select.cpp`(도킹할 태그 고르기),
   `src/pocket_detection.cpp`(리프트 포트 검출·진입 여유·스캔 끊김), `src/line_dock.cpp`(라이다 직선 추출·직선 기준 도크 자세),
-  `include/tetra_docking/detection_source.hpp`(검출 방식 이름·마커 프레임·인스턴스마다 쓸 수 있는 방식).
+  `include/tetra_docking/detection_source.hpp`(검출 방식 이름·마커 프레임·인스턴스마다 쓸 수 있는 방식),
+  `include/tetra_docking/bumper_contact.hpp`(범퍼 접촉 도착 판단·범퍼 값), `src/contact_settle_plan.cpp`(접점 뒤 범퍼 풀기 상태 기계).
   `colcon test --packages-select tetra_docking` (`test/`, ament_cmake_gtest).
 - 로봇에 명령을 내거나 TF 를 읽는 쪽은 `tag_search.cpp`, `refined_pose.cpp`, `tag_dock_estimate.cpp`, `tag_staging.cpp`, `direct_staging.cpp` 다.
   새 계산을 넣을 때는 위 순수 함수 쪽에 두고 테스트를 붙인다.

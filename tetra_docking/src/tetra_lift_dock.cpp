@@ -53,6 +53,7 @@ void TetraLiftDock::configure(
 
   configurePocket(node, name);
   configureDetection(node, name);
+  bumper_contact_.configure(node, name, tf, base_frame_id_);
 
   RCLCPP_INFO(
     node_->get_logger(),
@@ -65,7 +66,7 @@ void TetraLiftDock::conveyorSensorCallback(const std_msgs::msg::Int32::SharedPtr
   current_conveyor_sensor_ = msg->data;
 }
 
-bool TetraLiftDock::getRefinedPose(geometry_msgs::msg::PoseStamped & pose, std::string id)
+bool TetraLiftDock::refineLiftPose(geometry_msgs::msg::PoseStamped & pose, const std::string & id)
 {
   switch (detectionSource()) {
     case DetectionSource::kLidar:
@@ -84,16 +85,21 @@ bool TetraLiftDock::getRefinedPose(geometry_msgs::msg::PoseStamped & pose, std::
 bool TetraLiftDock::isDocked()
 {
   bool docked = false;
-  switch (detectionSource()) {
-    case DetectionSource::kLidar:
-      docked = isDockedInPocket();
-      break;
-    case DetectionSource::kLidarLine:
-      docked = isDockedAtLine();
-      break;
-    default:
-      docked = SimpleNonChargingDock::isDocked();
-      break;
+  if (bumper_contact_.enabled()) {
+    // 범퍼 접촉 도크는 자세·포트 깊이가 아니라 범퍼 눌림으로만 도착을 본다 (lift_bumper.cpp)
+    docked = isDockedByBumper();
+  } else {
+    switch (detectionSource()) {
+      case DetectionSource::kLidar:
+        docked = isDockedInPocket();
+        break;
+      case DetectionSource::kLidarLine:
+        docked = isDockedAtLine();
+        break;
+      default:
+        docked = SimpleNonChargingDock::isDocked();
+        break;
+    }
   }
   // 접근 중(아직 도킹 전)에 플래그를 내린다. 예전에는 한 번 올린 뒤 내리는 곳이 없어
   // docking_server 가 살아 있는 동안 두 번째 도킹부터 리프트가 움직이지 않았다

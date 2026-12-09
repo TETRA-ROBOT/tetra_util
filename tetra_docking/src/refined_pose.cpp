@@ -30,7 +30,7 @@ void TetraChargingDock::updateDetectionFromTagTf(const std::string & tag_frame)
   }
 }
 
-bool TetraChargingDock::getRefinedPose(geometry_msgs::msg::PoseStamped & pose, std::string id)
+bool TetraChargingDock::refineDockPose(geometry_msgs::msg::PoseStamped & pose, const std::string & id)
 {
   last_refine_time_ = node_->now();
   last_refine_ns_.store(last_refine_time_.nanoseconds());

@@ -116,15 +116,18 @@ void TetraChargingDock::configure(
   configureLidarDetection(node, name);
   configureLineDetection(node, name);
   configureContactStop(node);
+  // 범퍼 접촉 도킹은 bumper_guard 가 선언한 bumper_topic·bumper_mask 를 같이 쓴다 (그 뒤에 둔다)
+  bumper_contact_.configure(node, name, tf, base_frame_id_);
+  configureContactSettle(node, name);
 
   RCLCPP_INFO(
     node_->get_logger(),
     "Configured TetraChargingDock plugin %s: family=%s, contact_val=%d, tag_tf_as_detection=%d, "
     "charge_requires_contact=%d, blind_approach_distance=%.2f, undock_tag_distance=%.2f, "
-    "tag_staging=%d (%.2f m), bumper_topic=%s",
+    "tag_staging=%d (%.2f m), bumper_topic=%s, bumper_as_contact=%d, contact_backoff=%d",
     name.c_str(), marker_family_.c_str(), contact_status_val_, tag_tf_as_detection_,
     charge_requires_contact_, blind_approach_distance_, undock_tag_distance_, tag_staging_,
-    tag_staging_distance_, bumper_topic_.c_str());
+    tag_staging_distance_, bumper_topic_.c_str(), bumper_contact_.enabled(), contact_backoff_);
 }
 
 void TetraChargingDock::dockingStatusCallback(const std_msgs::msg::Int32::SharedPtr msg)
@@ -170,6 +173,10 @@ bool TetraChargingDock::isDocked()
     stopOnContact();
     return true;
   }
+  // 충전 신호가 없는 도크: 범퍼 눌림이 도착이다 (bumper_contact.cpp). 자세 판정은 쓰지 않는다
+  if (bumper_contact_.enabled()) {
+    return isDockedByBumper();
+  }
   // 언도킹 전용 인스턴스는 도킹 자세를 모르므로 (매 언도킹마다 로봇 위치가 도크 자세) 태그 거리로만 본다
   if (detectionSource() == DetectionSource::kLidar && undock_lidar_distance_ > 0.0) {
     // 라이다는 도크 바로 앞에서 홈을 못 보므로, 지금 보이는지가 아니라 odom 에 기억한 마커 위치로 판단한다
@@ -190,8 +197,16 @@ bool TetraChargingDock::isDocked()
 
 bool TetraChargingDock::isCharging()
 {
+  // 접점 뒤 범퍼가 눌려 있으면 풀릴 때까지 물러나고, 그동안은 충전으로 보지 않는다 (contact_settle.cpp)
+  if (settleAfterContact()) {
+    return false;
+  }
   if (current_docking_status_ >= contact_status_val_) {
     stopOnContact();
+    return true;
+  }
+  // 범퍼 접촉 도크는 충전 신호를 기다리지 않는다 (신호가 없어 wait_charge_timeout 뒤 906 이 된다)
+  if (bumper_contact_.enabled() && bumper_contact_.evaluate() == BumperContactDecision::kDocked) {
     return true;
   }
   if (charge_requires_contact_) {

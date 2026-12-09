@@ -34,6 +34,8 @@
 #include "tetra_docking/detection_source.hpp"
 #include "tetra_docking/line_dock.hpp"
 #include "tetra_docking/line_dock_tracker.hpp"
+#include "tetra_docking/bumper_contact_tracker.hpp"
+#include "tetra_docking/contact_settle.hpp"
 
 namespace tetra_docking
 {
@@ -181,6 +183,33 @@ protected:
   void stopOnContact();
   rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr contact_stop_pub_;
   std::atomic<bool> contact_stop_logged_{false};
+
+  // 접근 한 주기의 도크 자세 (refined_pose.cpp). getRefinedPose(bumper_contact.cpp)가 감싸 범퍼 접촉 기준 자세를 남긴다
+  bool refineDockPose(geometry_msgs::msg::PoseStamped & pose, const std::string & id);
+
+  // 범퍼 접촉 도킹 (bumper_contact.cpp, 판단은 bumper_contact.hpp): 충전 신호가 없는 도크는 범퍼 눌림을 도착으로 본다
+  bool isDockedByBumper();
+  BumperContactTracker bumper_contact_;
+  std::atomic<bool> bumper_contact_logged_{false};
+
+  // 접점 뒤 범퍼 풀기 (contact_settle.cpp, 상태 기계는 contact_settle_plan.cpp)
+  void configureContactSettle(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name);
+  bool settleAfterContact();
+  bool lookupSettlePose(double & x, double & y, double & yaw);
+  void publishSettleSpeed(double linear);
+  bool contact_backoff_{false};
+  std::string settle_frame_{"odom"};
+  double settle_sign_{-1.0};
+  ContactSettle settle_;
+  int64_t settle_refine_ns_{0};
+  int64_t settle_start_ns_{0};
+  int64_t settle_last_step_ns_{0};
+  double settle_x0_{0.0};
+  double settle_y0_{0.0};
+  double settle_yaw0_{0.0};
+  double settle_travel_{0.0};
+  // 물러나는 동안 접점 콜백(contact_stop.cpp)이 0 을 내 명령을 덮지 않게 한다
+  std::atomic<bool> settle_active_{false};
 
   // 범퍼 정지 (bumper_guard.cpp)
   void configureBumperGuard(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name);

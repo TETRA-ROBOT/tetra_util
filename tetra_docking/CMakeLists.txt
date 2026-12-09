@@ -73,6 +73,11 @@ add_library(tetra_docking_plugins SHARED
   src/line_dock.cpp
   src/line_dock_tracker.cpp
   src/lift_detection.cpp
+  src/bumper_contact.cpp
+  src/bumper_contact_tracker.cpp
+  src/contact_settle.cpp
+  src/contact_settle_plan.cpp
+  src/lift_bumper.cpp
 )
 
 ament_target_dependencies(tetra_docking_plugins ${dependencies})
@@ -127,6 +132,9 @@ if(BUILD_TESTING)
   ament_target_dependencies(test_line_dock angles)
   # 검출 방식 이름과 마커 종류별 프레임 (헤더만)
   ament_add_gtest(test_detection_source test/test_detection_source.cpp)
+  # 범퍼 접촉 도킹 판단·범퍼 값(헤더만), 접점 뒤 범퍼 풀기 상태 기계
+  ament_add_gtest(test_bumper_contact test/test_bumper_contact.cpp)
+  ament_add_gtest(test_contact_settle test/test_contact_settle.cpp src/contact_settle_plan.cpp)
 endif()
 
 ament_export_include_directories(include)

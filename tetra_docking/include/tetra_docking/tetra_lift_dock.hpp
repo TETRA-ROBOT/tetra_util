@@ -20,6 +20,7 @@
 #include "tetra_docking/pocket_detection.hpp"
 #include "tetra_docking/detection_source.hpp"
 #include "tetra_docking/line_dock_tracker.hpp"
+#include "tetra_docking/bumper_contact_tracker.hpp"
 
 #include <array>
 
@@ -45,6 +46,13 @@ public:
 protected:
   void conveyorSensorCallback(const std_msgs::msg::Int32::SharedPtr msg);
   bool executeLiftAction();
+
+  // 범퍼 접촉 도킹 (src/lift_bumper.cpp): 작업대처럼 신호가 없는 도크는 범퍼 눌림을 도착으로 본다
+  bool refineLiftPose(geometry_msgs::msg::PoseStamped & pose, const std::string & id);
+  bool isDockedByBumper();
+  void stopIfPressedEarly();
+  BumperContactTracker bumper_contact_;
+  std::atomic<bool> bumper_contact_logged_{false};
 
   // 검출 방식 (src/lift_detection.cpp). 충전 도크와 같은 detection_source 값·같은 판단(detection_source.hpp)이고
   // 관제가 작업대 위치마다 목표 직전에 넣는다. lidar 는 이 도크에서 ㄷ 자 포트(pocket_scan_topic)다
