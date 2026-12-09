@@ -1,0 +1,4 @@
+# Python 빌드·시험 부산물 (패키지마다 따로 두지 않고 저장소 전체에 건다)
+__pycache__/
+*.py[co]
+.pytest_cache/
