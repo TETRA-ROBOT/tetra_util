@@ -22,6 +22,8 @@ constexpr double kFirstPassBandScale = 2.0;
 // 다리 앞에 떨어진 바닥 반사 한두 점이 입구를 앞으로 당기지 않게 한다
 constexpr double kFrontGap = 0.06;
 constexpr size_t kFrontRun = 3;
+// 벽 기준일 때 다리 띠를 잰 안쪽 끝 벽 이만큼 앞에서 끊는다 (사전 자세의 yaw 오차로 모서리가 몇 cm 어긋나도 받는다)
+constexpr double kBackWallLegCut = 0.05;
 
 struct LegFit
 {
@@ -118,12 +120,63 @@ double legFrontAlongAxis(const LegFit & leg, double cu, double cv, double a)
   return s.front();
 }
 
+/**
+ * 두 다리 사이(다리 안쪽 면에서 kWallSideMargin 안쪽)에서 안쪽 끝 벽 점을 모아 축(center, 방향 a)을 따라 잰 벽 좌표 (중앙값)
+ * 벽을 찾는 창은 사전 자세 기준 leg_length 앞뒤 band + kAxialMargin. 사전 자세의 앞뒤 오차를 받으려는 것이다
+ */
+constexpr double kWallSideMargin = 0.05;
+bool backWallAlongAxis(
+  const std::vector<Point2> & points, const PocketPose & prior, const PocketParams & params, double band,
+  double cu, double cv, double a, double & wall)
+{
+  const double c = std::cos(prior.yaw);
+  const double s = std::sin(prior.yaw);
+  const double ca = std::cos(a);
+  const double sa = std::sin(a);
+  const double half_inside = params.inner_width / 2.0 - kWallSideMargin;
+  const double reach = band + kAxialMargin;
+  std::vector<double> along;
+  for (const auto & p : points) {
+    if (!std::isfinite(p.x) || !std::isfinite(p.y)) {
+      continue;
+    }
+    const double dx = p.x - prior.x;
+    const double dy = p.y - prior.y;
+    const double qu = c * dx + s * dy;
+    const double qv = -s * dx + c * dy;
+    // 포트 축 프레임으로 (다리 직선으로 구한 축 기준)
+    const double su = (qu - cu) * ca + (qv - cv) * sa;
+    const double sv = -(qu - cu) * sa + (qv - cv) * ca;
+    if (std::abs(sv) > half_inside || std::abs(cu + su - params.leg_length) > reach) {
+      continue;
+    }
+    along.push_back(su);
+  }
+  if (static_cast<int>(along.size()) < params.min_wall_points) {
+    return false;
+  }
+  std::nth_element(along.begin(), along.begin() + along.size() / 2, along.end());
+  wall = along[along.size() / 2];
+  return true;
+}
+
 PocketDetection detectOnce(const std::vector<Point2> & points, const PocketPose & prior, const PocketParams & params, double band)
 {
   PocketDetection result;
   const double c = std::cos(prior.yaw);
   const double s = std::sin(prior.yaw);
   const double half = params.inner_width / 2.0;
+  // 다리 띠를 끊는 곳. 벽 기준이면 다리 앞쪽이 시야 밖이라 남은 다리를 벽 바로 앞까지 써야 한다.
+  // 사전 자세가 앞뒤로 틀리면 벽 모서리 점이 띠에 들어와 직선이 기우므로, 사전 프레임에서 벽을 먼저 재고 그 앞에서 끊는다
+  double leg_end = params.leg_length - band;
+  if (params.reference_back_wall) {
+    double prior_wall = 0.0;
+    if (!backWallAlongAxis(points, prior, params, band, 0.0, 0.0, 0.0, prior_wall)) {
+      result.reason = "back wall not seen";
+      return result;
+    }
+    leg_end = prior_wall - kBackWallLegCut;
+  }
   std::vector<Point2> left;
   std::vector<Point2> right;
   for (const auto & p : points) {
@@ -134,7 +187,7 @@ PocketDetection detectOnce(const std::vector<Point2> & points, const PocketPose 
     const double dy = p.y - prior.y;
     const Point2 q{c * dx + s * dy, -s * dx + c * dy};
     // 안쪽 끝 벽(있으면 u = leg_length)의 점이 다리 띠에 섞이면 직선이 기운다. 띠 폭만큼 앞에서 끊는다
-    if (q.x < -kAxialMargin || q.x > params.leg_length - band) {
+    if (q.x < -kAxialMargin || q.x > leg_end) {
       continue;
     }
     if (std::abs(q.y - half) <= band) {
@@ -171,8 +224,19 @@ PocketDetection detectOnce(const std::vector<Point2> & points, const PocketPose 
     result.reason = "leg gap does not match inner_width";
     return result;
   }
-  // 입구는 두 다리 앞 끝 중 더 앞쪽: 한쪽 앞 끝이 가려져 안쪽으로 보이면 도크 자세가 깊어져 안쪽 벽에 닿을 수 있다
-  const double front = std::min(legFrontAlongAxis(lf, cu, cv, a), legFrontAlongAxis(rf, cu, cv, a));
+  double front = 0.0;
+  if (params.reference_back_wall) {
+    // 안쪽 끝 벽 - 다리 길이 = 입구. 다리 앞 끝이 시야 밖이어도 입구가 로봇을 따라오지 않는다 (pocket_detection.hpp)
+    double wall = 0.0;
+    if (!backWallAlongAxis(points, prior, params, band, cu, cv, a, wall)) {
+      result.reason = "back wall not seen";
+      return result;
+    }
+    front = wall - params.leg_length;
+  } else {
+    // 입구는 두 다리 앞 끝 중 더 앞쪽: 한쪽 앞 끝이 가려져 안쪽으로 보이면 도크 자세가 깊어져 안쪽 벽에 닿을 수 있다
+    front = std::min(legFrontAlongAxis(lf, cu, cv, a), legFrontAlongAxis(rf, cu, cv, a));
+  }
   const double eu = cu + front * std::cos(a);
   const double ev = cv + front * std::sin(a);
 

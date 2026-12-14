@@ -135,7 +135,7 @@
 - `marker_size` 도 선언만 한다(관제가 충전 도크와 같은 요청 모양으로 넣는다).
 - `lift_action_mode` 음수면 도착해도 CN 을 보내지 않는다 (리프트가 적재 장치가 아닌 MH 허리·리프트 없는 EDU·S·SM, 관제가 장치를 움직인다).
 
-## 리프트 포트(ㄷ 자) 라이다 도킹 (TetraLiftDock detection_source: lidar, H)
+## 리프트 포트(ㄷ 자) 라이다 도킹 (TetraLiftDock detection_source: lidar, H·M)
 
 `detection_source: lidar` + `pocket_scan_topic` 이면 태그 대신 스캔으로 포트 두 다리 안쪽 면을 직선으로 맞춰 입구·축을 구하고
 (`src/pocket_detection.cpp`, 순수 계산·`test/test_pocket_detection.cpp`), 입구에서 `pocket_insert_depth` 안쪽을 도크 자세로 낸다 (`src/lift_pocket.cpp`).
@@ -147,6 +147,10 @@
 - 다리 사이에서는 도킹 서버 costmap 충돌 검사가 다리를 충돌로 보므로 H `dock_collision_threshold` 를 insert_depth + footprint 앞 + 0.1 로 넓혔다 (Jazzy 는 실행 중 못 바꿈).
 - 빠져나올 때는 관제가 같은 도크 종류로 UndockRobot 을 보내 staging_x_offset 만큼 곧게 후진한다 (TetraSingleManagement `lift-port-departure.ts`).
 - 포트 치수(`pocket_inner_width`·`pocket_leg_length`·`pocket_insert_depth`)는 현장 실측값을 `tetra_config` navigation_h.yaml 에 넣는다.
+- **입구 기준 `pocket_reference`**(2026-12-14, M): `entrance`(기본, 다리 앞 끝) | `back_wall`(안쪽 끝 벽 − `pocket_leg_length`). M 전방 SICK(+-124°)은 다리 사이로 들어가면
+  다리 앞 끝이 시야 뒤로 빠져, 다리 기준이면 보이는 첫 점이 로봇과 같이 앞으로 와 입구·도크 자세가 계속 깊어졌다. 벽 기준이면 사전 프레임에서 벽을 먼저 재고(`min_wall_points`)
+  다리 띠를 그 5 cm 앞에서 끊어 남은 다리를 다 쓴다(보이는 다리가 짧아 M 은 `pocket_min_leg_span` 0.15). 벽이 안 보이면 "back wall not seen".
+- M 은 이 도크를 기본 docking_server(후진)가 아니라 tetra_config 의 전진 서버 `lift_docking_server` 로 쓴다 (tetra_config CONTEXT, 관제 `lift-dock-server.ts`).
 
 ## tetra_docking 소스와 테스트
 

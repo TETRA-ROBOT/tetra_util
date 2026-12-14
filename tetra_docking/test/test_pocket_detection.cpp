@@ -99,6 +99,73 @@ TEST(PocketDetection, WorksFromInsideThePocket)
   EXPECT_NEAR(result.entrance.y, 0.01, 0.01);
 }
 
+/** 앞만 보는 라이다(M 전방 SICK +-124도)가 다리 사이에서 보는 점: 다리는 from_u 부터, 안쪽 끝 벽은 다 보인다 */
+static std::vector<Point2> frontOnlyScan(const PocketPose & entrance, double width, double length, double from_u)
+{
+  std::vector<Point2> out;
+  for (const auto & p : pocketScan(entrance, width, length)) {
+    const auto local = composePose(invertPose(entrance), PocketPose{p.x, p.y, 0.0});
+    if (local.x >= from_u - 1e-9) {
+      out.push_back(p);
+    }
+  }
+  return out;
+}
+
+TEST(PocketDetection, BackWallKeepsEntranceWhenLegEndsAreOutOfView)
+{
+  // M 작업대 실측(2026-12-14): 안쪽 폭 0.58 m, 다리 0.59 m. 다리 앞 끝은 이미 라이다 시야 뒤라 다리 점은 입구 0.32 m 안쪽부터만 보인다
+  PocketParams p;
+  p.inner_width = 0.58;
+  p.leg_length = 0.59;
+  // 보이는 다리가 짧아 M 은 다리 최소 길이를 줄여 쓴다 (navigation_m.yaml pocket_min_leg_span)
+  p.min_leg_span = 0.15;
+  const PocketPose truth{0.0, 0.0, 0.0};
+  const auto scan = frontOnlyScan(truth, 0.58, 0.59, 0.32);
+
+  // 다리 앞 끝 기준이면 사전 입구 근처에 다리 점이 없어 못 찾거나, 보이는 첫 점을 입구로 잡아 0.3 m 깊어진다
+  // (이 문제 때문에 back_wall 을 만들었다)
+  const auto by_legs = detectPocket(scan, truth, p);
+  EXPECT_TRUE(!by_legs.found || by_legs.entrance.x > 0.25) << by_legs.entrance.x;
+
+  p.reference_back_wall = true;
+  const auto by_wall = detectPocket(scan, PocketPose{0.05, 0.02, 0.03}, p);
+  ASSERT_TRUE(by_wall.found) << by_wall.reason;
+  EXPECT_NEAR(by_wall.entrance.x, truth.x, 0.01);
+  EXPECT_NEAR(by_wall.entrance.y, truth.y, 0.01);
+  EXPECT_NEAR(by_wall.entrance.yaw, truth.yaw, 0.01);
+}
+
+TEST(PocketDetection, BackWallFollowsTurnedPocketFromStaging)
+{
+  PocketParams p;
+  p.inner_width = 0.58;
+  p.leg_length = 0.59;
+  p.reference_back_wall = true;
+  const PocketPose truth{0.7, -0.04, 0.06};
+  const auto result = detectPocket(pocketScan(truth, 0.58, 0.59), PocketPose{0.75, 0.0, 0.0}, p);
+  ASSERT_TRUE(result.found) << result.reason;
+  EXPECT_NEAR(result.entrance.x, truth.x, 0.01);
+  EXPECT_NEAR(result.entrance.y, truth.y, 0.01);
+  EXPECT_NEAR(result.entrance.yaw, truth.yaw, 0.01);
+}
+
+TEST(PocketDetection, BackWallMissingIsNotFound)
+{
+  PocketParams p;
+  p.inner_width = 0.58;
+  p.leg_length = 0.59;
+  p.reference_back_wall = true;
+  std::vector<Point2> legs_only;
+  for (double u = 0.0; u <= 0.59; u += 0.02) {
+    legs_only.push_back({u, 0.29});
+    legs_only.push_back({u, -0.29});
+  }
+  const auto result = detectPocket(legs_only, PocketPose{}, p);
+  EXPECT_FALSE(result.found);
+  EXPECT_EQ(result.reason, "back wall not seen");
+}
+
 TEST(PocketClearance, MeasuresGapToLegsBesideTheRobot)
 {
   RectFootprint fp{0.4, -0.5, 0.4};

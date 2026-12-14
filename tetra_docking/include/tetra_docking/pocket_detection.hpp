@@ -45,6 +45,14 @@ struct PocketParams
   double max_leg_angle_diff{0.12};
   /** 사전 자세에서 축이 이만큼 넘게 돌아가면 다른 물체로 본다 (rad) */
   double max_yaw_change{0.35};
+  /**
+   * 입구의 축 좌표를 다리 앞 끝이 아니라 안쪽 끝 벽(입구 + leg_length)에서 잰다.
+   * 라이다가 앞만 보는 로봇(M 전방 SICK +-124도)은 다리 사이로 들어가면 다리 앞 끝이 시야 뒤로 빠져,
+   * 앞 끝 기준이면 보이는 마지막 점이 로봇과 같이 앞으로 와 입구(와 도크 자세)가 계속 깊어진다. 안쪽 끝 벽은 끝까지 정면에 보인다
+   */
+  bool reference_back_wall{false};
+  /** 안쪽 끝 벽으로 인정할 최소 점 수 */
+  int min_wall_points{8};
 };
 
 struct PocketDetection

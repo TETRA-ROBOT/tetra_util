@@ -56,6 +56,12 @@ void TetraLiftDock::configurePocket(const rclcpp_lifecycle::LifecycleNode::Share
   pocket_params_.min_leg_span = declareAndGet<double>(node, name + ".pocket_min_leg_span", 0.25);
   pocket_params_.max_width_error = declareAndGet<double>(node, name + ".pocket_max_width_error", 0.06);
   pocket_params_.max_yaw_change = declareAndGet<double>(node, name + ".pocket_max_yaw_change", 0.35);
+  // entrance: 다리 앞 끝으로 입구를 잰다(H, 360도 스캔). back_wall: 안쪽 끝 벽 - 다리 길이 (M, 앞만 보는 라이다로 전진 진입)
+  const auto reference = declareAndGet<std::string>(node, name + ".pocket_reference", "entrance");
+  if (reference != "entrance" && reference != "back_wall") {
+    RCLCPP_WARN(node->get_logger(), "%s.pocket_reference '%s' unknown; using entrance", name.c_str(), reference.c_str());
+  }
+  pocket_params_.reference_back_wall = reference == "back_wall";
   insert_depth_ = declareAndGet<double>(node, name + ".pocket_insert_depth", 0.5);
   footprint_.front = declareAndGet<double>(node, name + ".footprint_front", 0.434);
   footprint_.back = declareAndGet<double>(node, name + ".footprint_back", -0.504);
@@ -86,8 +92,9 @@ void TetraLiftDock::setPocketActive(bool active)
     scan_topic_, rclcpp::SensorDataQoS(),
     [this](const sensor_msgs::msg::LaserScan::SharedPtr msg) { scanCallback(msg); });
   RCLCPP_INFO(
-    node_->get_logger(), "Lift dock: lidar pocket docking on %s, inner width %.3f m, leg %.3f m, insert depth %.3f m",
-    scan_topic_.c_str(), pocket_params_.inner_width, pocket_params_.leg_length, insert_depth_);
+    node_->get_logger(), "Lift dock: lidar pocket docking on %s, inner width %.3f m, leg %.3f m, insert depth %.3f m, reference %s",
+    scan_topic_.c_str(), pocket_params_.inner_width, pocket_params_.leg_length, insert_depth_,
+    pocket_params_.reference_back_wall ? "back wall" : "leg ends");
 }
 
 void TetraLiftDock::scanCallback(const sensor_msgs::msg::LaserScan::SharedPtr msg)
