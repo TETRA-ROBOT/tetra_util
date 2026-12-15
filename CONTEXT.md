@@ -150,6 +150,10 @@
 - **입구 기준 `pocket_reference`**(2026-12-14, M): `entrance`(기본, 다리 앞 끝) | `back_wall`(안쪽 끝 벽 − `pocket_leg_length`). M 전방 SICK(+-124°)은 다리 사이로 들어가면
   다리 앞 끝이 시야 뒤로 빠져, 다리 기준이면 보이는 첫 점이 로봇과 같이 앞으로 와 입구·도크 자세가 계속 깊어졌다. 벽 기준이면 사전 프레임에서 벽을 먼저 재고(`min_wall_points`)
   다리 띠를 그 5 cm 앞에서 끊어 남은 다리를 다 쓴다(보이는 다리가 짧아 M 은 `pocket_min_leg_span` 0.15). 벽이 안 보이면 "back wall not seen".
+- **입구 앞 정렬 `pocket_align`**(2026-12-15, M, `src/lift_pocket_align.cpp`, 계산 `src/pocket_align_plan.cpp`·`test/test_pocket_align_plan.cpp`): 다리 사이 여유가 양옆 4.5 cm 라
+  graceful 제어기가 AMCL staging 에서 비스듬히 들어가면 입구에서 걸렸다(축에서 약 10 cm 옆). 초기 인식 동안 getRefinedPose 가 false 를 돌려주며 플러그인이 직접
+  포트 축 위, 앞 끝이 입구 `pocket_align_distance` 앞인 자리로 회전 → 직진 → 회전(planDirectStagingStep, odom, local costmap 충돌 검사)하고, 멈춰서 다시 재
+  축에서 `pocket_align_accept_lateral`·`_yaw` 안일 때만 도크 자세를 낸다. 3 번·`pocket_align_timeout` 넘으면 905. 서버 재시도는 초기 인식이 없어 정렬할 수 없어 M 작업대 서버는 max_retries 0.
 - M 은 이 도크를 기본 docking_server(후진)가 아니라 tetra_config 의 전진 서버 `lift_docking_server` 로 쓴다 (tetra_config CONTEXT, 관제 `lift-dock-server.ts`).
 
 ## tetra_docking 소스와 테스트

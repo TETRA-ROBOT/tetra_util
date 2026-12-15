@@ -78,6 +78,8 @@ add_library(tetra_docking_plugins SHARED
   src/contact_settle.cpp
   src/contact_settle_plan.cpp
   src/lift_bumper.cpp
+  src/lift_pocket_align.cpp
+  src/pocket_align_plan.cpp
 )
 
 ament_target_dependencies(tetra_docking_plugins ${dependencies})
@@ -125,6 +127,9 @@ if(BUILD_TESTING)
   # 리프트 포트(ㄷ 자) 라이다 검출·진입 여유 판정
   ament_add_gtest(test_pocket_detection test/test_pocket_detection.cpp src/pocket_detection.cpp)
   ament_target_dependencies(test_pocket_detection angles)
+  # 리프트 포트 입구 앞 정렬 (정렬 자리·허용, 직접 주행으로 축 위에 서는지)
+  ament_add_gtest(test_pocket_align_plan test/test_pocket_align_plan.cpp src/pocket_align_plan.cpp src/direct_staging_plan.cpp)
+  ament_target_dependencies(test_pocket_align_plan angles)
   # 도킹할 태그 고르기 (요청 번호·등록 위치에 가장 가까운 태그·최근 검출)
   ament_add_gtest(test_tag_select test/test_tag_select.cpp src/tag_select.cpp)
   # 라이다 직선 도킹: 선분 찾기·선분 기준 도크 자세·후보 고르기

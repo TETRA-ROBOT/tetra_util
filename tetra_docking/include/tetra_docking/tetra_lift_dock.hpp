@@ -21,6 +21,9 @@
 #include "tetra_docking/detection_source.hpp"
 #include "tetra_docking/line_dock_tracker.hpp"
 #include "tetra_docking/bumper_contact_tracker.hpp"
+#include "tetra_docking/direct_staging_plan.hpp"
+#include "tetra_docking/pocket_align_plan.hpp"
+#include "nav2_costmap_2d/costmap_topic_collision_checker.hpp"
 
 #include <array>
 
@@ -42,6 +45,8 @@ public:
 
   bool getRefinedPose(geometry_msgs::msg::PoseStamped & pose, std::string id) override;
   bool isDocked() override;
+  geometry_msgs::msg::PoseStamped getStagingPose(
+    const geometry_msgs::msg::Pose & pose, const std::string & frame) override;
 
 protected:
   void conveyorSensorCallback(const std_msgs::msg::Int32::SharedPtr msg);
@@ -120,6 +125,46 @@ protected:
   PocketPose pocket_in_fixed_;
   rclcpp::Time pocket_seen_{0, 0, RCL_ROS_TIME};
   rclcpp::Time last_pocket_refine_{0, 0, RCL_ROS_TIME};
+  // 스캔에서 포트를 찾은 횟수. 정렬 뒤 멈춰서 새 검출이 쌓였는지 본다
+  int pocket_detections_{0};
+
+  // 입구 앞 정렬 (src/lift_pocket_align.cpp, 계산 pocket_align_plan.cpp): 초기 인식 동안 포트 축 위 입구 앞 자리로 먼저 곧게 선다
+  enum class PocketAlignStage { kIdle, kSettling, kDriving, kDone };
+  struct PocketAlign
+  {
+    bool enabled{false};
+    PocketAlignParams params;
+    DirectStagingLimits limits;
+    double settle_time{0.6};
+    int settle_detections{5};
+    int max_attempts{3};
+    double timeout{35.0};
+    PocketAlignStage stage{PocketAlignStage::kIdle};
+    // 도킹 서버의 재시도는 초기 인식 없이 바로 접근해 getRefinedPose 가 false 면 904 로 끝난다. 그때는 정렬하지 않는다
+    bool skip_next_session{false};
+    PocketPose target_in_pocket;
+    DirectStagingPhase phase{DirectStagingPhase::kTurnToPath};
+    bool reverse{false};
+    int attempts{0};
+    int detections_at_settle{0};
+    double linear{0.0};
+    double angular{0.0};
+    rclcpp::Time started{0, 0, RCL_ROS_TIME};
+    rclcpp::Time settle_started{0, 0, RCL_ROS_TIME};
+    rclcpp::Time commanded{0, 0, RCL_ROS_TIME};
+  };
+  void configurePocketAlign(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name);
+  void resetPocketAlign();
+  bool alignBeforeEntry(const PocketPose & robot_in_fixed, const rclcpp::Time & now);
+  bool settleAndPlanAlign(const PocketPose & robot_in_pocket, const rclcpp::Time & now);
+  bool driveAlign(const PocketPose & robot_in_fixed, const rclcpp::Time & now);
+  bool isAlignPathClear(const Pose2d & robot, const Pose2d & target);
+  void publishAlignCommand(double linear, double angular, const rclcpp::Time & now);
+  [[noreturn]] void failAlign(const std::string & reason);
+  PocketAlign pocket_align_;
+  std::unique_ptr<nav2_costmap_2d::CostmapSubscriber> align_costmap_sub_;
+  std::unique_ptr<nav2_costmap_2d::FootprintSubscriber> align_footprint_sub_;
+  std::unique_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker> align_collision_checker_;
 
   // Subscribers
   rclcpp::Subscription<std_msgs::msg::Int32>::SharedPtr conveyor_sensor_sub_;

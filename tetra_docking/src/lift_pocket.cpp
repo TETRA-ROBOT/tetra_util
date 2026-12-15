@@ -123,6 +123,7 @@ bool TetraLiftDock::refineFromPocket(geometry_msgs::msg::PoseStamped & pose)
   const rclcpp::Time now = node_->now();
   if (last_pocket_refine_.nanoseconds() == 0 || (now - last_pocket_refine_).seconds() > kNewSessionGap) {
     pocket_valid_ = false;
+    resetPocketAlign();
   }
   last_pocket_refine_ = now;
 
@@ -153,6 +154,11 @@ bool TetraLiftDock::refineFromPocket(geometry_msgs::msg::PoseStamped & pose)
   checkPocketScanFresh(robot_in_pocket, now);
   const bool entered = frontOfRobotInPocket(robot_in_pocket, footprint_) > 0.0;
   if (!entered && (now - pocket_seen_).seconds() > pocket_lost_timeout_) {
+    if (pocket_align_.stage == PocketAlignStage::kDriving) {
+      // 정렬하며 몰던 중이면 세우고 다시 보일 때 멈춘 자리에서 다시 잰다
+      publishAlignCommand(0.0, 0.0, now);
+      pocket_align_.stage = PocketAlignStage::kIdle;
+    }
     RCLCPP_WARN(node_->get_logger(), "Pocket legs lost for %.1f s before entering", (now - pocket_seen_).seconds());
     return false;
   }
@@ -162,6 +168,10 @@ bool TetraLiftDock::refineFromPocket(geometry_msgs::msg::PoseStamped & pose)
       node_->get_logger(), "Pocket entry blocked: robot is %.3f m off the pocket axis, %.1f deg turned",
       robot_in_pocket.y, angles::to_degrees(robot_in_pocket.yaw));
     throw opennav_docking_core::FailedToControl("Robot is not aligned with the lift port; stopping before the legs");
+  }
+  // 들어가기 전에 포트 축 위 입구 앞 자리로 먼저 곧게 선다 (lift_pocket_align.cpp)
+  if (alignBeforeEntry(robot_in_fixed, now)) {
+    return false;
   }
 
   const PocketPose target = composePose(pocket_in_fixed_, PocketPose{insert_depth_, 0.0, 0.0});
@@ -227,6 +237,7 @@ bool TetraLiftDock::updatePocketFromScan(const PocketPose & robot_in_fixed, cons
     }
     pocket_valid_ = true;
     pocket_seen_ = node_->now();
+    ++pocket_detections_;
   } else {
     RCLCPP_DEBUG(node_->get_logger(), "Pocket not found: %s (left %d, right %d points)",
       detection.reason.c_str(), detection.left_points, detection.right_points);

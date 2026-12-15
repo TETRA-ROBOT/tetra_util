@@ -52,6 +52,7 @@ void TetraLiftDock::configure(
   stop_pub_ = rclcpp::create_publisher<geometry_msgs::msg::Twist>(node->get_node_topics_interface(), "cmd_vel", rclcpp::QoS(1));
 
   configurePocket(node, name);
+  configurePocketAlign(node, name);
   configureDetection(node, name);
   bumper_contact_.configure(node, name, tf, base_frame_id_);
 
