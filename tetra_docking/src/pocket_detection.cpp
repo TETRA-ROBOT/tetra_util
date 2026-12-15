@@ -24,6 +24,10 @@ constexpr double kFrontGap = 0.06;
 constexpr size_t kFrontRun = 3;
 // 벽 기준일 때 다리 띠를 잰 안쪽 끝 벽 이만큼 앞에서 끊는다 (사전 자세의 yaw 오차로 모서리가 몇 cm 어긋나도 받는다)
 constexpr double kBackWallLegCut = 0.05;
+// 벽 기준일 때 다리 띠를 입구(잰 벽 - leg_length) 이만큼 안쪽부터 쓴다. 다리 앞 끝의 로봇 쪽 가로 면이 띠에 들어오면
+// 직선이 기운다 (실기 M 2026-12-15 staging: 오른쪽 다리 +7.2°, 왼쪽 -1.0° → legs are not parallel). 들어간 뒤에는 다리가
+// 입구 0.33 m 안쪽부터 보여 이 값과 상관없다
+constexpr double kBackWallLegFrontCut = 0.06;
 
 struct LegFit
 {
@@ -169,6 +173,7 @@ PocketDetection detectOnce(const std::vector<Point2> & points, const PocketPose 
   // 다리 띠를 끊는 곳. 벽 기준이면 다리 앞쪽이 시야 밖이라 남은 다리를 벽 바로 앞까지 써야 한다.
   // 사전 자세가 앞뒤로 틀리면 벽 모서리 점이 띠에 들어와 직선이 기우므로, 사전 프레임에서 벽을 먼저 재고 그 앞에서 끊는다
   double leg_end = params.leg_length - band;
+  double leg_start = -kAxialMargin;
   if (params.reference_back_wall) {
     double prior_wall = 0.0;
     if (!backWallAlongAxis(points, prior, params, band, 0.0, 0.0, 0.0, prior_wall)) {
@@ -176,6 +181,7 @@ PocketDetection detectOnce(const std::vector<Point2> & points, const PocketPose 
       return result;
     }
     leg_end = prior_wall - kBackWallLegCut;
+    leg_start = prior_wall - params.leg_length + kBackWallLegFrontCut;
   }
   std::vector<Point2> left;
   std::vector<Point2> right;
@@ -187,7 +193,7 @@ PocketDetection detectOnce(const std::vector<Point2> & points, const PocketPose 
     const double dy = p.y - prior.y;
     const Point2 q{c * dx + s * dy, -s * dx + c * dy};
     // 안쪽 끝 벽(있으면 u = leg_length)의 점이 다리 띠에 섞이면 직선이 기운다. 띠 폭만큼 앞에서 끊는다
-    if (q.x < -kAxialMargin || q.x > leg_end) {
+    if (q.x < leg_start || q.x > leg_end) {
       continue;
     }
     if (std::abs(q.y - half) <= band) {

@@ -150,6 +150,32 @@ TEST(PocketDetection, BackWallFollowsTurnedPocketFromStaging)
   EXPECT_NEAR(result.entrance.yaw, truth.yaw, 0.01);
 }
 
+// 실기 M 2026-12-15: staging 에서 다리 앞 끝의 로봇 쪽 가로 면(다리 바깥으로 15 cm)이 다리 띠에 들어가
+// 한쪽 다리 직선만 7° 기울어 'legs are not parallel' 로 10 초 동안 못 찾았다. 사전 자세도 옆 7.5 cm·7° 어긋나 있었다
+TEST(PocketDetection, BackWallIgnoresLegFrontFacesFromStaging)
+{
+  PocketParams p;
+  p.inner_width = 0.58;
+  p.leg_length = 0.59;
+  p.reference_back_wall = true;
+  p.band_half_width = 0.06;
+  p.min_leg_span = 0.15;
+  p.max_width_error = 0.05;
+  const PocketPose truth{0.76, -0.09, -0.12};
+  auto scan = pocketScan(truth, 0.58, 0.59);
+  for (double d = 0.0; d <= 0.15 + 1e-9; d += 0.01) {
+    for (const double v : {0.29 + d, -0.29 - d}) {
+      const auto q = composePose(truth, PocketPose{-0.02, v, 0.0});
+      scan.push_back({q.x, q.y});
+    }
+  }
+  const auto result = detectPocket(scan, PocketPose{0.77, -0.015, 0.0}, p);
+  ASSERT_TRUE(result.found) << result.reason;
+  EXPECT_NEAR(result.entrance.x, truth.x, 0.02);
+  EXPECT_NEAR(result.entrance.y, truth.y, 0.02);
+  EXPECT_NEAR(result.entrance.yaw, truth.yaw, 0.02);
+}
+
 TEST(PocketDetection, BackWallMissingIsNotFound)
 {
   PocketParams p;
