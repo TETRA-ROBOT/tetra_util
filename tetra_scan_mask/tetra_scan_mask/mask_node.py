@@ -3,7 +3,9 @@
 - 구역: 파라미터 regions_json(JSON, regions.py). 비어 있으면 처음에 regions_file(관제가 쓰는 PERSISTENT_DIR/lidar_masks.json),
   없으면 default_regions_file(모델 기본값)을 읽고 그 내용을 regions_json 에 넣어 보인다.
   관제 API 는 저장할 때 같은 JSON 을 set_parameters 로 넣는다 (재시작 없이 다음 스캔부터). 틀린 JSON 은 이유와 함께 거부한다.
-- 구역이 없으면 받은 메시지를 그대로 낸다 (TF 도 보지 않음).
+- 외톨이 점 지우기(isolated.py, 설정은 같은 JSON 의 isolated_points, 빠지면 켬)를 구역보다 먼저 스캔 프레임에서 한다 (TF 필요 없음).
+  관제 미리보기도 원본 스캔에 같은 계산을 해서 칠하므로 순서를 바꾸지 않는다.
+- 구역도 없고 외톨이 점 지우기도 꺼졌으면 받은 메시지를 그대로 낸다 (TF 도 보지 않음).
 - 스캔 프레임 → 몸체 프레임은 /tf_static 에서만 읽는다 (라이다는 고정 관절). /tf(주행 TF, 수십 Hz)를 파이썬에서 풀지 않으려는 것이다.
   관제 센서 장착 위치를 바꾸면 robot_state_publisher 가 /tf_static 을 다시 내고 그때 다시 구한다.
   아직 TF 가 없으면 지우지 않고 그대로 낸다 (스캔을 끊으면 주행·위치 추정이 멈춘다). 계산은 geometry.py.
@@ -26,6 +28,7 @@ from tf2_msgs.msg import TFMessage
 from tf2_ros import Buffer, TransformException
 
 from .geometry import PlanarTransform, beam_directions, mask_ranges
+from .isolated import isolated_beams
 from .regions import MaskConfig, RegionError, config_to_json, load_first_config, parse_mask_config
 
 # 빔 방향 캐시 열쇠: (프레임, angle_min, angle_increment, 빔 수)
@@ -40,6 +43,7 @@ class ScanMaskNode(Node):
         default_file = str(self.declare_parameter('default_regions_file', '').value)
         initial_json = str(self.declare_parameter('regions_json', '').value)
         self._config = self._initial_config(initial_json, [regions_file, default_file])
+        self.get_logger().info(self._isolated_summary())
         self.set_parameters([Parameter('regions_json', value=config_to_json(self._config))])
         self.add_on_set_parameters_callback(self._on_set_parameters)
 
@@ -73,6 +77,13 @@ class ScanMaskNode(Node):
         self.get_logger().info(f'{len(config.active_polygons)} active mask region(s) from {source}')
         return config
 
+    def _isolated_summary(self) -> str:
+        isolated = self._config.isolated
+        if not isolated.enabled:
+            return 'isolated points kept'
+        return (f'isolated clusters <= {isolated.max_cluster_points} point(s) removed '
+                f'(gap {isolated.max_gap} m, within {isolated.max_range} m)')
+
     def _on_set_parameters(self, parameters: List[Parameter]) -> SetParametersResult:
         for parameter in parameters:
             if parameter.name == 'base_frame':
@@ -88,7 +99,7 @@ class ScanMaskNode(Node):
             if frame_changed:
                 self._transform = None
                 self._transform_frame = ''
-            self.get_logger().info(f'mask regions updated: {len(config.active_polygons)} active')
+            self.get_logger().info(f'mask regions updated: {len(config.active_polygons)} active, {self._isolated_summary()}')
         return SetParametersResult(successful=True)
 
     def _on_tf_static(self, message: TFMessage) -> None:
@@ -126,11 +137,20 @@ class ScanMaskNode(Node):
         return self._directions
 
     def _on_scan(self, scan: LaserScan) -> None:
-        polygons = self._config.active_polygons
+        config = self._config
+        ranges: Optional[np.ndarray] = None
+        if config.isolated.enabled:
+            removed = isolated_beams(scan.ranges, scan.angle_increment, scan.range_min, scan.range_max, config.isolated)
+            if removed.any():
+                ranges = np.asarray(scan.ranges, dtype=np.float32).copy()
+                ranges[removed] = np.nan
+        polygons = config.active_polygons
         transform = self._scan_transform(scan.header.frame_id) if polygons else None
         if transform is not None:
             directions = self._beam_directions(scan, transform)
-            ranges, _ = mask_ranges(scan.ranges, directions, transform, polygons, scan.range_min, scan.range_max)
+            ranges, _ = mask_ranges(scan.ranges if ranges is None else ranges, directions, transform, polygons,
+                                    scan.range_min, scan.range_max)
+        if ranges is not None:
             scan.ranges = ranges.tolist()
         self._publisher.publish(scan)
 

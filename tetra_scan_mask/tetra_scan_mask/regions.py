@@ -3,8 +3,10 @@
 관제 API 가 PERSISTENT_DIR/lidar_masks.json 에 쓰고(TetraSingleManagement lib/robot/lidar-masks/lidar-mask-regions.ts),
 같은 JSON 을 노드 파라미터 regions_json 으로도 넣는다. 두 쪽의 검사 규칙(개수·꼭짓점·좌표 범위)을 같게 둔다.
 
-모양: {"version": 1, "frame": "base_link", "regions": [{"id", "name", "enabled", "points": [[x, y], ...]}]}
+모양: {"version": 1, "frame": "base_link", "regions": [{"id", "name", "enabled", "points": [[x, y], ...]}],
+       "isolated_points": {"enabled", "max_cluster_points", "max_gap", "max_range"}}
   points 는 frame(로봇 몸체 좌표, m, x 앞·y 왼쪽)의 다각형 꼭짓점. 목록만([...]) 줘도 regions 로 본다.
+  isolated_points 는 외톨이 점 지우기 (isolated.py). 빠지면 기본값(켬): 예전 파일·모델 기본 파일도 모든 모델에서 켜진다.
 """
 
 from __future__ import annotations
@@ -13,6 +15,8 @@ import json
 import math
 from dataclasses import dataclass
 from typing import List, Optional, Sequence, Tuple
+
+from .isolated import DEFAULT_FILTER, IsolatedFilter, IsolatedFilterError, isolated_filter_to_dict, parse_isolated_filter
 
 MAX_REGIONS = 20
 MIN_POINTS = 3
@@ -37,6 +41,7 @@ class MaskRegion:
 class MaskConfig:
     frame: Optional[str]
     regions: Tuple[MaskRegion, ...]
+    isolated: IsolatedFilter = DEFAULT_FILTER
 
     @property
     def active_polygons(self) -> List[Tuple[Tuple[float, float], ...]]:
@@ -72,7 +77,7 @@ def _region(value: object, index: int) -> MaskRegion:
 
 
 def parse_mask_config(text: str) -> MaskConfig:
-    """빈 문자열은 구역 없음. 규칙에 어긋나면 RegionError (일부만 쓰지 않는다: 관리자가 본 것과 다르게 지우면 안 된다)."""
+    """빈 문자열은 구역 없음(외톨이 점 지우기는 기본값). 규칙에 어긋나면 RegionError (일부만 쓰지 않는다: 관리자가 본 것과 다르게 지우면 안 된다)."""
     if not text or not text.strip():
         return MaskConfig(frame=None, regions=())
     try:
@@ -87,9 +92,14 @@ def parse_mask_config(text: str) -> MaskConfig:
     if not isinstance(regions, list) or len(regions) > MAX_REGIONS:
         raise RegionError(f'regions must be a list of at most {MAX_REGIONS}')
     frame = data.get('frame')
+    try:
+        isolated = parse_isolated_filter(data.get('isolated_points'))
+    except IsolatedFilterError as error:
+        raise RegionError(str(error)) from error
     return MaskConfig(
         frame=frame if isinstance(frame, str) and frame else None,
         regions=tuple(_region(region, index) for index, region in enumerate(regions)),
+        isolated=isolated,
     )
 
 
@@ -124,4 +134,5 @@ def config_to_json(config: MaskConfig) -> str:
             'id': region.region_id, 'name': region.name, 'enabled': region.enabled,
             'points': [list(point) for point in region.points],
         } for region in config.regions],
+        'isolated_points': isolated_filter_to_dict(config.isolated),
     }, ensure_ascii=False)
