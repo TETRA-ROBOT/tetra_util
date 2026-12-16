@@ -95,6 +95,11 @@ protected:
   bool refineFromPocket(geometry_msgs::msg::PoseStamped & pose);
   bool updatePocketFromScan(const PocketPose & robot_in_fixed, const PocketPose & prior_in_fixed);
   void checkPocketClearance(const std::vector<Point2> & points_in_base, const PocketPose & robot_in_pocket);
+  // 다리 사이에서 막히면 서서 기다리기 (src/lift_pocket_wait.cpp, 판단 pocket_block_wait.hpp)
+  bool scanPointsInBase(const sensor_msgs::msg::LaserScan & scan, std::vector<Point2> & points);
+  SideClearance pocketClearance(const std::vector<Point2> & points_in_base) const;
+  bool pocketClear(const SideClearance & clearance) const;
+  void waitForPocketClear(const std::vector<Point2> & points_in_base, SideClearance clearance);
   void checkPocketScanFresh(const PocketPose & robot_in_pocket, const rclcpp::Time & now);
   bool lookupPose2d(const std::string & target, const std::string & source, PocketPose & out);
   bool isDockedInPocket();
@@ -112,6 +117,7 @@ protected:
   // 다리 사이에서 새 스캔이 이보다 오래 없으면 멈춘다 (s)
   double pocket_scan_timeout_{0.3};
   double pocket_filter_coef_{0.3};
+  double pocket_blocked_timeout_{10.0};
   double clearance_side_reach_{0.25};
   rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr scan_sub_;
   rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr stop_pub_;

@@ -6,7 +6,8 @@
 //      사전 자세는 처음에는 지도에 등록한 도크 자세(입구 + insert_depth), 그 뒤로는 지난 검출이다.
 //   2. 도크 자세 = 입구에서 축을 따라 insert_depth 안쪽. 도킹 서버의 graceful 제어기가 그 자세로 몬다.
 //   3. 안전: 로봇 외곽 꼭짓점이 입구를 넘을 때 다리 안쪽 면에서 entry_margin 안으로 들어오면(틀어진 채 진입) 멈추고,
-//      옆·앞 스캔 점이 외곽에서 min_side/front_clearance 안이면 멈춘다 (FailedToControl → 도킹 실패, 관제 알림).
+//      옆·앞 스캔 점이 외곽에서 min_side/front_clearance 안이면 멈춰 기다리고, 풀리면 이어서 들어간다.
+//      pocket_blocked_timeout 안에 안 풀리면 FailedToControl → 도킹 실패, 관제 알림 (src/lift_pocket_wait.cpp).
 //      도킹 서버의 costmap 충돌 검사는 dock_collision_threshold 안을 보지 않아 다리 사이에서는 이 검사만 남는다.
 //      그래서 다리 사이에서 새 스캔이 pocket_scan_timeout 넘게 없으면 이 검사를 못 하므로 멈춘다 (라이다·병합 노드가 멈춘 경우).
 //   4. 도착은 포트 축 깊이로 판정하고(좌우 잔여 오차로 판정 폭을 못 맞춰 멈추지 않는 것 방지), 도착하면 바로 0 속도를 낸다.
@@ -74,6 +75,8 @@ void TetraLiftDock::configurePocket(const rclcpp_lifecycle::LifecycleNode::Share
   pocket_scan_timeout_ = declareAndGet<double>(node, name + ".pocket_scan_timeout", 0.3);
   pocket_filter_coef_ = declareAndGet<double>(node, name + ".pocket_filter_coef", 0.3);
   clearance_side_reach_ = declareAndGet<double>(node, name + ".pocket_clearance_side_reach", 0.25);
+  // 0 이하면 기다리지 않고 바로 실패 (예전 동작)
+  pocket_blocked_timeout_ = declareAndGet<double>(node, name + ".pocket_blocked_timeout", 10.0);
 }
 
 // ㄷ 자 포트 방식일 때만 스캔을 받는다 (lift_detection.cpp setDetectionSource)
@@ -206,20 +209,9 @@ bool TetraLiftDock::updatePocketFromScan(const PocketPose & robot_in_fixed, cons
     return false;
   }
   used_scan_stamp_ = rclcpp::Time(scan->header.stamp);
-  PocketPose scan_in_base;
-  if (!lookupPose2d(base_frame_id_, scan->header.frame_id, scan_in_base)) {
-    return false;
-  }
   std::vector<Point2> points;
-  points.reserve(scan->ranges.size());
-  for (size_t i = 0; i < scan->ranges.size(); ++i) {
-    const double r = scan->ranges[i];
-    if (!std::isfinite(r) || r < scan->range_min || r > scan->range_max) {
-      continue;
-    }
-    const double a = scan->angle_min + i * scan->angle_increment;
-    const auto p = composePose(scan_in_base, PocketPose{r * std::cos(a), r * std::sin(a), 0.0});
-    points.push_back({p.x, p.y});
+  if (!scanPointsInBase(*scan, points)) {
+    return false;
   }
 
   const PocketPose base_in_fixed_inv = invertPose(robot_in_fixed);
@@ -254,15 +246,11 @@ void TetraLiftDock::checkPocketClearance(const std::vector<Point2> & points_in_b
   if (frontOfRobotInPocket(robot_in_pocket, footprint_) < -kClearanceCheckDistance) {
     return;
   }
-  const auto clearance = footprintClearance(points_in_base, footprint_, clearance_side_reach_, min_front_clearance_ + 0.10);
-  if (clearance.left >= min_side_clearance_ && clearance.right >= min_side_clearance_ && clearance.front >= min_front_clearance_) {
-    return;
+  const auto clearance = pocketClearance(points_in_base);
+  if (!pocketClear(clearance)) {
+    // 서서 기다리다 풀리면 돌아온다. 안 풀리면 FailedToControl (src/lift_pocket_wait.cpp)
+    waitForPocketClear(points_in_base, clearance);
   }
-  stop_pub_->publish(geometry_msgs::msg::Twist());
-  RCLCPP_ERROR(
-    node_->get_logger(), "Pocket clearance too small: left %.3f, right %.3f, front %.3f m",
-    clearance.left, clearance.right, clearance.front);
-  throw opennav_docking_core::FailedToControl("Lift port leg or obstacle too close to the robot; stopped");
 }
 
 // updatePocketFromScan 은 새 스캔이 없으면 바로 돌아가 checkPocketClearance 를 부르지 않는다. 입구 앞은 pocket_lost_timeout 이

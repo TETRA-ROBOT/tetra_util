@@ -142,7 +142,13 @@
 `detection_source: lidar` + `pocket_scan_topic` 이면 태그 대신 스캔으로 포트 두 다리 안쪽 면을 직선으로 맞춰 입구·축을 구하고
 (`src/pocket_detection.cpp`, 순수 계산·`test/test_pocket_detection.cpp`), 입구에서 `pocket_insert_depth` 안쪽을 도크 자세로 낸다 (`src/lift_pocket.cpp`).
 - 처음 사전 자세는 지도에 등록한 LOAD/UNLOAD 위치(짐 뜨는 자리), 이후는 지난 검출(odom 에 평활). 입구를 넘은 뒤 다리가 가려지면 기억한 값으로 들어간다.
-- 외곽 꼭짓점이 입구를 넘을 때 다리 안쪽 면에서 `pocket_entry_margin` 안이면, 또는 스캔 점이 외곽에서 `pocket_min_side/front_clearance` 안이면 0 속도 + FailedToControl.
+- 외곽 꼭짓점이 입구를 넘을 때 다리 안쪽 면에서 `pocket_entry_margin` 안이면 0 속도 + FailedToControl.
+- 스캔 점이 외곽에서 `pocket_min_side/front_clearance` 안이면 0 속도로 서서 기다리고, 새 스캔 2 장이 연달아 깨끗하면 이어서 들어간다
+  (2026-12-16, `src/lift_pocket_wait.cpp`, 판단 `include/tetra_docking/pocket_block_wait.hpp`·`test/test_pocket_block_wait.cpp`).
+  `pocket_blocked_timeout`(10 s, 0 이면 예전처럼 바로) 안에 안 풀리거나 기다리는 동안 스캔이 `pocket_scan_timeout` 넘게 끊기면 FailedToControl.
+  예전에는 잠깐 잡힌 점 하나로 905 가 났고 M 작업대 서버는 재시도가 없어 다리 사이에 선 채 있었다. getRefinedPose 안에서 기다린다:
+  Jazzy 는 접근 중 false 면 바로 904, true 면 graceful 제어기가 v_linear_min 으로 계속 민다. 그 사이 서버가 취소를 못 보므로 취소는 길어야 이 시간만큼 늦다.
+  막힌 로그(WARN)에 외곽에 가장 가까운 점의 base 좌표를 남긴다(같은 자리에 자꾸 생기면 라이다 마스크 구역으로 지운다).
 - 앞 끝이 입구 0.10 m 앞까지 온 뒤(costmap 충돌 검사가 꺼지는 곳)에는 새 스캔이 `pocket_scan_timeout`(0.3 s) 넘게 없어도 0 속도 + FailedToControl (`pocketScanStale`).
   예전에는 스캔이 끊기면 여유 검사가 돌지 않고 `pocket_lost_timeout` 은 입구 앞에서만 걸려, 기억한 자세로 눈을 감고 들어갔다.
 - 도착은 포트 축 깊이로 판정하고 바로 0 속도를 낸다. 그 뒤 `lift_action_mode`(H 2 = 최대) CN 명령.

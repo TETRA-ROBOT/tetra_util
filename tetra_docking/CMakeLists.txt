@@ -66,6 +66,7 @@ add_library(tetra_docking_plugins SHARED
   src/lidar_detection.cpp
   src/contact_stop.cpp
   src/lift_pocket.cpp
+  src/lift_pocket_wait.cpp
   src/pocket_detection.cpp
   src/tag_select.cpp
   src/marker_sources.cpp
@@ -140,6 +141,8 @@ if(BUILD_TESTING)
   # 범퍼 접촉 도킹 판단·범퍼 값(헤더만), 접점 뒤 범퍼 풀기 상태 기계
   ament_add_gtest(test_bumper_contact test/test_bumper_contact.cpp)
   ament_add_gtest(test_contact_settle test/test_contact_settle.cpp src/contact_settle_plan.cpp)
+  # 리프트 포트 다리 사이에서 막혔을 때 기다리기·이어가기·실패 판단 (헤더만)
+  ament_add_gtest(test_pocket_block_wait test/test_pocket_block_wait.cpp)
 endif()
 
 ament_export_include_directories(include)
