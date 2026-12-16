@@ -5,7 +5,9 @@
   관제 API 는 저장할 때 같은 JSON 을 set_parameters 로 넣는다 (재시작 없이 다음 스캔부터). 틀린 JSON 은 이유와 함께 거부한다.
 - 외톨이 점 지우기(isolated.py, 설정은 같은 JSON 의 isolated_points, 빠지면 켬)를 구역보다 먼저 스캔 프레임에서 한다 (TF 필요 없음).
   관제 미리보기도 원본 스캔에 같은 계산을 해서 칠하므로 순서를 바꾸지 않는다.
-- 구역도 없고 외톨이 점 지우기도 꺼졌으면 받은 메시지를 그대로 낸다 (TF 도 보지 않음).
+- 로봇 외곽 안의 점도 지운다 (footprint.py). 외곽은 브링업이 모델 내비게이션 YAML 에서 읽어 `footprint` 로 넘긴다(시작 때만).
+  몸체 안에는 실제 장애물이 있을 수 없고, 그 점이 costmap 장애물·작업대 도킹 여유 부족이 되었다.
+- 구역·외곽이 없고 외톨이 점 지우기도 꺼졌으면 받은 메시지를 그대로 낸다 (TF 도 보지 않음).
 - 스캔 프레임 → 몸체 프레임은 /tf_static 에서만 읽는다 (라이다는 고정 관절). /tf(주행 TF, 수십 Hz)를 파이썬에서 풀지 않으려는 것이다.
   관제 센서 장착 위치를 바꾸면 robot_state_publisher 가 /tf_static 을 다시 내고 그때 다시 구한다.
   아직 TF 가 없으면 지우지 않고 그대로 낸다 (스캔을 끊으면 주행·위치 추정이 멈춘다). 계산은 geometry.py.
@@ -17,7 +19,7 @@ from typing import List, Optional, Tuple
 
 import numpy as np
 import rclpy
-from rcl_interfaces.msg import SetParametersResult
+from rcl_interfaces.msg import ParameterDescriptor, SetParametersResult
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.parameter import Parameter
@@ -27,6 +29,7 @@ from sensor_msgs.msg import LaserScan
 from tf2_msgs.msg import TFMessage
 from tf2_ros import Buffer, TransformException
 
+from .footprint import FootprintError, FootprintPolygon, parse_footprint
 from .geometry import PlanarTransform, beam_directions, mask_ranges
 from .isolated import isolated_beams
 from .regions import MaskConfig, RegionError, config_to_json, load_first_config, parse_mask_config
@@ -42,6 +45,10 @@ class ScanMaskNode(Node):
         regions_file = str(self.declare_parameter('regions_file', '').value)
         default_file = str(self.declare_parameter('default_regions_file', '').value)
         initial_json = str(self.declare_parameter('regions_json', '').value)
+        # 형식이 달라도(목록으로 읽힌 값) 노드가 죽지 않게 타입을 묶지 않는다. 이 노드가 죽으면 그 뒤 주행·지도 라이다가 다 멈춘다
+        footprint_value = self.declare_parameter(
+            'footprint', '', ParameterDescriptor(dynamic_typing=True, description='Nav2 footprint "[[x, y], ...]"')).value
+        self._footprint = self._initial_footprint(footprint_value if isinstance(footprint_value, str) else f'<{type(footprint_value).__name__}>')
         self._config = self._initial_config(initial_json, [regions_file, default_file])
         self.get_logger().info(self._isolated_summary())
         self.set_parameters([Parameter('regions_json', value=config_to_json(self._config))])
@@ -77,6 +84,19 @@ class ScanMaskNode(Node):
         self.get_logger().info(f'{len(config.active_polygons)} active mask region(s) from {source}')
         return config
 
+    def _initial_footprint(self, text: str) -> Optional[FootprintPolygon]:
+        try:
+            footprint = parse_footprint(text)
+        except FootprintError as error:
+            # 외곽을 못 읽어도 스캔은 계속 낸다 (구역·외톨이 점만 지운다)
+            self.get_logger().error(f'footprint ignored: {error}')
+            return None
+        if footprint is None:
+            self.get_logger().info('no robot footprint: points inside the body are kept')
+        else:
+            self.get_logger().info(f'points inside the robot footprint are removed: {[list(point) for point in footprint]}')
+        return footprint
+
     def _isolated_summary(self) -> str:
         isolated = self._config.isolated
         if not isolated.enabled:
@@ -86,8 +106,8 @@ class ScanMaskNode(Node):
 
     def _on_set_parameters(self, parameters: List[Parameter]) -> SetParametersResult:
         for parameter in parameters:
-            if parameter.name == 'base_frame':
-                return SetParametersResult(successful=False, reason='base_frame is fixed at start')
+            if parameter.name in ('base_frame', 'footprint'):
+                return SetParametersResult(successful=False, reason=f'{parameter.name} is fixed at start')
             if parameter.name != 'regions_json':
                 continue
             try:
@@ -144,7 +164,7 @@ class ScanMaskNode(Node):
             if removed.any():
                 ranges = np.asarray(scan.ranges, dtype=np.float32).copy()
                 ranges[removed] = np.nan
-        polygons = config.active_polygons
+        polygons = config.active_polygons + ([self._footprint] if self._footprint else [])
         transform = self._scan_transform(scan.header.frame_id) if polygons else None
         if transform is not None:
             directions = self._beam_directions(scan, transform)
