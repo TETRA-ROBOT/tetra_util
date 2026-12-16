@@ -52,11 +52,19 @@ enum class BumperContactDecision
  * @param axis 도크 축 기준 로봇 위치
  * @param pressed_for 범퍼가 계속 눌린 시간 (s). 안 눌렸거나 범퍼 값이 끊겼으면 음수
  * @param approaching 지금 도킹 접근 중인가. 목표 시작의 "이미 도킹됨" 확인에서는 지나침으로 멈추지 않는다
+ * @param tapped 방금(BumperMonitor::kTapWindowNs 안) hold 보다 짧게 눌렸다 풀렸나. 도크 앞 범위에서면 도착이다:
+ *   휠 드라이버(bumper_stop)는 한 번 눌리면 0·후진 명령을 받을 때까지 전진을 막아, 도크에 닿고 튕겨 풀린 범퍼는
+ *   다시 눌리지 않는다 (실기 M 2026-12-16: 작업대 끝에서 잠깐 눌린 뒤 40 초 서 있다 시간 초과).
+ *   범위 밖의 짧은 눌림은 예전처럼 무시한다 (튐으로 도킹을 멈추지 않게)
  */
 inline BumperContactDecision decideBumperContact(
-  const DockAxisOffset & axis, double pressed_for, bool approaching, const BumperContactParams & params)
+  const DockAxisOffset & axis, double pressed_for, bool approaching, const BumperContactParams & params,
+  bool tapped = false)
 {
   const bool beside_dock = std::abs(axis.lateral) <= params.lateral_window;
+  if (tapped && beside_dock && axis.depth >= -params.window) {
+    return BumperContactDecision::kDocked;
+  }
   if (pressed_for >= params.hold) {
     return beside_dock && axis.depth >= -params.window ?
            BumperContactDecision::kDocked : BumperContactDecision::kPressedEarly;
@@ -90,6 +98,8 @@ class BumperMonitor
 {
 public:
   static constexpr int64_t kStaleNs = 500000000;
+  // 눌렸다 풀린 것을 이만큼 동안 "방금 닿음"으로 기억한다 (도킹 서버가 50 Hz 로 묻는다)
+  static constexpr int64_t kTapWindowNs = 500000000;
 
   void setMask(int mask) { mask_ = mask; }
   int mask() const { return mask_; }
@@ -99,6 +109,9 @@ public:
     last_msg_ns_ = now_ns;
     last_data_ = data;
     if ((data & mask_.load()) == 0) {
+      if (pressed_since_ns_.load() != 0) {
+        released_ns_ = now_ns;
+      }
       pressed_since_ns_ = 0;
     } else if (pressed_since_ns_.load() == 0) {
       pressed_since_ns_ = now_ns;
@@ -126,11 +139,19 @@ public:
     return static_cast<double>(now_ns - since) / 1e9;
   }
 
+  /** @returns 눌렸다 풀린 지 kTapWindowNs 안이면 true (지금 눌려 있으면 pressedFor 가 답한다) */
+  bool tapped(int64_t now_ns) const
+  {
+    const int64_t released = released_ns_.load();
+    return released != 0 && fresh(now_ns) && now_ns - released <= kTapWindowNs;
+  }
+
 private:
   std::atomic<int> mask_{0x01};
   std::atomic<int> last_data_{0};
   std::atomic<int64_t> last_msg_ns_{0};
   std::atomic<int64_t> pressed_since_ns_{0};
+  std::atomic<int64_t> released_ns_{0};
 };
 
 }  // namespace tetra_docking

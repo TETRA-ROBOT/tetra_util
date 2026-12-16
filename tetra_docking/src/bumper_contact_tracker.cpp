@@ -129,7 +129,10 @@ BumperContactDecision BumperContactTracker::evaluate()
     RCLCPP_WARN_THROTTLE(logger_, *clock_, 1000, "Bumper contact check skipped: %s", ex.what());
     return BumperContactDecision::kKeepApproaching;
   }
-  return decideBumperContact(last_axis_, monitor_.pressedFor(now.nanoseconds()), is_approaching, params_);
+  const int64_t now_ns = now.nanoseconds();
+  // 방금 눌렸다 풀린 것은 접근 중일 때만 도착으로 본다 (서 있다 받은 목표의 확인·언도킹은 지금 눌림만 본다)
+  return decideBumperContact(
+    last_axis_, monitor_.pressedFor(now_ns), is_approaching, params_, is_approaching && monitor_.tapped(now_ns));
 }
 
 }  // namespace tetra_docking

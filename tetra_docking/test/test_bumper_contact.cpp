@@ -102,3 +102,42 @@ TEST(BumperMonitor, StaleDataIsNotTrusted)
   EXPECT_FALSE(monitor.pressed(1600 * kMs));
   EXPECT_LT(monitor.pressedFor(1600 * kMs), 0.0);
 }
+
+// 실기 M 2026-12-16: 작업대 끝에서 범퍼가 0.1 s 못 되게 눌렸다 풀렸고, 휠 드라이버가 전진을 막아 다시 눌리지 않았다
+TEST(DecideBumperContact, ShortTapInsideTheWindowIsDocked)
+{
+  EXPECT_EQ(decideBumperContact(at(-0.05), -1.0, true, params(), true), BumperContactDecision::kDocked);
+  EXPECT_EQ(decideBumperContact(at(0.03), 0.03, true, params(), true), BumperContactDecision::kDocked);
+}
+
+TEST(DecideBumperContact, ShortTapOutsideTheWindowIsIgnored)
+{
+  // 범위 밖·옆 도크의 짧은 눌림은 튐으로 보고 도킹을 멈추지 않는다
+  EXPECT_EQ(decideBumperContact(at(-0.30), -1.0, true, params(), true), BumperContactDecision::kKeepApproaching);
+  EXPECT_EQ(decideBumperContact(at(0.0, 0.5), -1.0, true, params(), true), BumperContactDecision::kKeepApproaching);
+}
+
+TEST(BumperMonitor, RemembersAShortTapForHalfASecond)
+{
+  BumperMonitor monitor;
+  monitor.setMask(0x01);
+  monitor.update(0x00, 0);
+  EXPECT_FALSE(monitor.tapped(0));
+  monitor.update(0x01, 33 * kMs);
+  EXPECT_FALSE(monitor.tapped(33 * kMs));  // 아직 눌려 있다: pressedFor 가 답한다
+  monitor.update(0x00, 66 * kMs);
+  EXPECT_TRUE(monitor.tapped(100 * kMs));
+  for (int64_t t = 100; t <= 600; t += 33) {
+    monitor.update(0x00, t * kMs);
+  }
+  EXPECT_FALSE(monitor.tapped(600 * kMs));
+}
+
+TEST(BumperMonitor, TapIsNotTrustedWhenDataStops)
+{
+  BumperMonitor monitor;
+  monitor.setMask(0x01);
+  monitor.update(0x01, 0);
+  monitor.update(0x00, 33 * kMs);
+  EXPECT_FALSE(monitor.tapped(600 * kMs));
+}

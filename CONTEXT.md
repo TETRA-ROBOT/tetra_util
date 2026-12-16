@@ -110,6 +110,8 @@
 - 그보다 앞에서 눌리면 다른 것에 닿은 것: 충전 도크는 예전 bumper_guard(bumper_grace 뒤 905), 작업대 도크는 getRefinedPose 에서 바로 0 속도 + 905.
 - 접근 중(기준 자세 0.25 s 안) 도크 자세를 `bumper_contact_overtravel`(0.05 m) 넘게 지나도 안 눌리면 0 속도 + 905. 도킹 서버는 목표를 0.25 m 더 안쪽에 둬 v_linear_min 으로 계속 민다.
 - 접근 속도는 플러그인이 못 바꾼다(도킹 중 파라미터 mutex). 관제가 이 목표만 도크 자세에서 0.02 m/s 가 되게 제어기 값을 넣는다. 휠 드라이버 bumper_stop 은 눌린 동안 전진을 막는다.
+- 도크 앞 범위에서 hold 보다 짧게 눌렸다 풀려도(0.5 s 안, 접근 중일 때만) 도착이다 (`BumperMonitor::tapped`). 휠 드라이버(bumper_stop)는 한 번 눌리면 0·후진 명령까지 전진을 막아
+  튕겨 풀린 범퍼가 다시 눌리지 않는다 (실기 M 2026-12-16: 작업대 끝에서 잠깐 눌린 뒤 40 초 서 있다 시간 초과). 범위 밖의 짧은 눌림은 예전처럼 튐으로 본다.
 - 언도킹: Jazzy 는 먼저 isDocked 를 본다. 범퍼가 눌려 있으면(접근 중이 아니라 지나침 검사는 없음) 도크에 있는 것으로 보고 staging 까지 후진한다.
 
 **접점 뒤 범퍼 풀기**(`contact_backoff`, 충전 도크 `src/contact_settle.cpp`, 상태 기계 `src/contact_settle_plan.cpp`·`test/test_contact_settle.cpp`, H·MH 켬):
