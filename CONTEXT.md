@@ -136,6 +136,10 @@
     `external_detection_*` 를 적용해 도크 자세로 쓰고(H·MH·EDU·S·SM), 끄면 예전처럼 마커 자세 그대로(M). 이제 `dock_pose_` 를 채워 도착 판정이 된다(예전에는 비어 있어 판정이 안 됐다).
   - `lidar` = **ㄷ 자 포트**(아래, `pocket_scan_topic`). 충전 도크의 V 자 홈이 아니다. 그 모드일 때만 스캔을 구독한다.
   - `lidar_line`: 충전 도크와 같은 LineDockTracker. 처음 기준은 등록된 작업대 위치, 놓치면 `line_lost_timeout`(1 s) 동안 마지막 자세, 도착은 `line_docking_threshold`(0.02 m).
+  - **마커 마지막 구간**(2026-12-16, `src/lift_marker_guide.cpp`, 판단 `include/tetra_docking/marker_guide.hpp`·`test/test_marker_guide.cpp`): 마커는 작업대 안쪽 끝에 있어 들어갈수록 영상보다 커져 놓치거나
+    일부만 보인 채 틀어진 자세가 나온다. `marker_trust_distance`(0 = 끔) 안이면 새 검출을 버리고 이번 도킹에서 전에 믿은 도크 자세(도킹 서버 프레임)로 간다(안 보여도 같다).
+    `marker_center` 면 `pocket_scan_topic` 을 마커 방식에서도 구독해, 도크 자세 앞 `marker_center_distance` 안·로봇이 `marker_center_max_yaw` 안으로 나란할 때 양옆 여유(외곽에서 `marker_center_side_reach` 안의 점)가
+    같아지게 도크 자세를 옆으로 옮긴다(최대 `marker_center_max_shift`, 평활 `marker_center_filter_coef`, 못 재면 지난 값). 방향은 마커 그대로. H 만 켬(0.9 m, 실기 확인 전).
 - `marker_size` 도 선언만 한다(관제가 충전 도크와 같은 요청 모양으로 넣는다).
 - `lift_action_mode` 음수면 도착해도 CN 을 보내지 않는다 (리프트가 적재 장치가 아닌 MH 허리·리프트 없는 EDU·S·SM, 관제가 장치를 움직인다).
 

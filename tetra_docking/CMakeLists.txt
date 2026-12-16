@@ -75,6 +75,7 @@ add_library(tetra_docking_plugins SHARED
   src/line_dock.cpp
   src/line_dock_tracker.cpp
   src/lift_detection.cpp
+  src/lift_marker_guide.cpp
   src/bumper_contact.cpp
   src/bumper_contact_tracker.cpp
   src/contact_settle.cpp
@@ -126,6 +127,8 @@ if(BUILD_TESTING)
   ament_target_dependencies(test_dock_geometry angles tf2)
   # 라이다 도킹 마커 모드의 순수 계산 (헤더만)
   ament_add_gtest(test_lidar_marker test/test_lidar_marker.cpp)
+  # 작업대 마커 마지막 구간: 가까운 마커 버리기·양옆 가운데 맞추기 (헤더만)
+  ament_add_gtest(test_marker_guide test/test_marker_guide.cpp)
   # 리프트 포트(ㄷ 자) 라이다 검출·진입 여유 판정
   ament_add_gtest(test_pocket_detection test/test_pocket_detection.cpp src/pocket_detection.cpp)
   ament_target_dependencies(test_pocket_detection angles)

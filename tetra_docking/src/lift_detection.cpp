@@ -9,6 +9,7 @@
 #include "tetra_docking/tetra_lift_dock.hpp"
 
 #include <cmath>
+#include <limits>
 
 #include "nav2_util/node_utils.hpp"
 
@@ -58,6 +59,7 @@ void TetraLiftDock::configureDetection(const rclcpp_lifecycle::LifecycleNode::Sh
       });
   }
   line_tracker_.configure(node, name, tf2_buffer_);
+  configureMarkerGuide(node, name);
 
   DetectionSource source = DetectionSource::kTag;
   const std::string reason = checkDetectionSourceValue(true, initial, detectionTopics(), source);
@@ -85,7 +87,7 @@ void TetraLiftDock::setDetectionSource(DetectionSource source)
     RCLCPP_INFO(node_->get_logger(), "%s -> %s", detection_param_name_.c_str(), detectionSourceName(source));
   }
   detection_source_ = source;
-  setPocketActive(source == DetectionSource::kLidar);
+  setPocketActive(scanNeeded(source));
   line_tracker_.setActive(source == DetectionSource::kLidarLine);
 }
 
@@ -128,8 +130,29 @@ rcl_interfaces::msg::SetParametersResult TetraLiftDock::onParameters(const std::
   return result;
 }
 
-// 리프트 목표는 늘 마커 번호(dock id)로 온다. 비었을 때만 그 마커 종류의 마지막 검출 번호를 쓴다
+// 리프트 목표는 늘 마커 번호(dock id)로 온다. 비었을 때만 그 마커 종류의 마지막 검출 번호를 쓴다.
+// 마커가 가까워 믿지 않거나 안 보이면 전에 본 도크 자세로 가고(chooseMarkerDock), 양옆이 보이면 가운데로 옮긴다(centerMarkerDock)
 bool TetraLiftDock::refineFromMarker(geometry_msgs::msg::PoseStamped & pose, const std::string & id)
+{
+  const rclcpp::Time now = node_->now();
+  if (last_marker_refine_.nanoseconds() == 0 || (now - last_marker_refine_).seconds() > kNewSessionGap) {
+    resetMarkerGuide();
+  }
+  last_marker_refine_ = now;
+  geometry_msgs::msg::PoseStamped detected = pose;
+  double marker_distance = std::numeric_limits<double>::quiet_NaN();
+  const bool seen = lookupMarkerDock(detected, id, marker_distance);
+  if (!chooseMarkerDock(pose, detected, seen, marker_distance)) {
+    return false;
+  }
+  centerMarkerDock(pose);
+  // isDocked(SimpleNonChargingDock)는 dock_pose_ 로 도착을 본다. 예전에는 넣지 않아 마커 모드에서 도착 판정이 되지 않았다
+  dock_pose_ = pose;
+  return true;
+}
+
+// 마커 TF 로 도크 자세를 구한다. marker_distance 는 지금 로봇(base)과 마커 사이 평면 거리 (모르면 NaN)
+bool TetraLiftDock::lookupMarkerDock(geometry_msgs::msg::PoseStamped & pose, const std::string & id, double & marker_distance)
 {
   const DetectionSource source = detectionSource();
   std::string marker_id = id;
@@ -148,11 +171,14 @@ bool TetraLiftDock::refineFromMarker(geometry_msgs::msg::PoseStamped & pose, con
     pose.pose.position.y = tf.transform.translation.y;
     pose.pose.position.z = tf.transform.translation.z;
     pose.pose.orientation = tf.transform.rotation;
+    // 마커 TF 는 마지막 검출 시각에 멈춰 있어도 버퍼에 남는다. 거리는 지금 로봇 자리에서 잰다
+    PocketPose robot;
+    if (lookupPose2d(pose.header.frame_id, base_frame_id_, robot)) {
+      marker_distance = std::hypot(tf.transform.translation.x - robot.x, tf.transform.translation.y - robot.y);
+    }
     if (tag_tf_as_detection_) {
       applyExternalDetection(pose);
     }
-    // isDocked(SimpleNonChargingDock)는 dock_pose_ 로 도착을 본다. 예전에는 넣지 않아 마커 모드에서 도착 판정이 되지 않았다
-    dock_pose_ = pose;
     return true;
   } catch (const tf2::TransformException & ex) {
     RCLCPP_WARN(node_->get_logger(), "TF lookup failed for marker %s: %s", target_frame.c_str(), ex.what());

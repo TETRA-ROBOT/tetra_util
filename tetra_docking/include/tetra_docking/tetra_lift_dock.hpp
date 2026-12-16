@@ -23,9 +23,11 @@
 #include "tetra_docking/bumper_contact_tracker.hpp"
 #include "tetra_docking/direct_staging_plan.hpp"
 #include "tetra_docking/pocket_align_plan.hpp"
+#include "tetra_docking/marker_guide.hpp"
 #include "nav2_costmap_2d/costmap_topic_collision_checker.hpp"
 
 #include <array>
+#include <optional>
 
 #include <atomic>
 #include <mutex>
@@ -67,6 +69,20 @@ protected:
   void setDetectionSource(DetectionSource source);
   DetectionSource detectionSource() const { return detection_source_.load(); }
   bool refineFromMarker(geometry_msgs::msg::PoseStamped & pose, const std::string & id);
+  bool lookupMarkerDock(geometry_msgs::msg::PoseStamped & pose, const std::string & id, double & marker_distance);
+  // 마커 마지막 구간 (src/lift_marker_guide.cpp, 판단 marker_guide.hpp): 가까운 마커는 믿지 않고 전에 본 도크 자세로,
+  // 다리·벽 사이에서는 라이다 양옆 여유로 가운데를 맞춘다
+  void configureMarkerGuide(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name);
+  void resetMarkerGuide();
+  bool chooseMarkerDock(
+    geometry_msgs::msg::PoseStamped & pose, const geometry_msgs::msg::PoseStamped & detected, bool seen, double marker_distance);
+  void centerMarkerDock(geometry_msgs::msg::PoseStamped & pose);
+  bool scanNeeded(DetectionSource source) const;
+  MarkerGuideParams marker_guide_;
+  bool marker_dock_valid_{false};
+  geometry_msgs::msg::PoseStamped marker_dock_;
+  std::optional<double> marker_shift_;
+  rclcpp::Time last_marker_refine_{0, 0, RCL_ROS_TIME};
   bool refineFromLine(geometry_msgs::msg::PoseStamped & pose);
   void applyExternalDetection(geometry_msgs::msg::PoseStamped & pose) const;
   bool tag_tf_as_detection_{false};
