@@ -103,6 +103,7 @@ protected:
   void checkPocketScanFresh(const PocketPose & robot_in_pocket, const rclcpp::Time & now);
   bool lookupPose2d(const std::string & target, const std::string & source, PocketPose & out);
   bool isDockedInPocket();
+  bool standingInPocket();
 
   std::string scan_topic_;
   std::string pocket_frame_;

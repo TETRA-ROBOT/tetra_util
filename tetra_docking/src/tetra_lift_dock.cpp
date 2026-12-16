@@ -85,6 +85,10 @@ bool TetraLiftDock::refineLiftPose(geometry_msgs::msg::PoseStamped & pose, const
 
 bool TetraLiftDock::isDocked()
 {
+  // 언도킹: 도킹 중이 아닌데 포트 안에 서 있다. 리프트는 움직이지 않는다 (아래 CN 은 도착 때만)
+  if (detectionSource() == DetectionSource::kLidar && standingInPocket()) {
+    return true;
+  }
   bool docked = false;
   if (bumper_contact_.enabled()) {
     // 범퍼 접촉 도크는 자세·포트 깊이가 아니라 범퍼 눌림으로만 도착을 본다 (lift_bumper.cpp)

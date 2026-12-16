@@ -149,11 +149,15 @@
   예전에는 잠깐 잡힌 점 하나로 905 가 났고 M 작업대 서버는 재시도가 없어 다리 사이에 선 채 있었다. getRefinedPose 안에서 기다린다:
   Jazzy 는 접근 중 false 면 바로 904, true 면 graceful 제어기가 v_linear_min 으로 계속 민다. 그 사이 서버가 취소를 못 보므로 취소는 길어야 이 시간만큼 늦다.
   막힌 로그(WARN)에 외곽에 가장 가까운 점의 base 좌표를 남긴다(같은 자리에 자꾸 생기면 라이다 마스크 구역으로 지운다).
+- 범퍼로 도착을 보는 작업대(`bumper_as_contact`)는 도크 자세 앞 `bumper_contact_window`(0.15 m) 안까지 들어오면 여유가 모자라도 서지 않고 범퍼가 눌릴 때까지 민다
+  (2026-12-16, `include/tetra_docking/pocket_stage.hpp`·`test/test_pocket_stage.cpp`. 실기 M: 앞 0 cm·오른쪽 0.8 cm 에서 서서 기다리다 10 초 뒤 905, 범퍼가 안 눌림).
+- 도킹 중이 아닐 때(getRefinedPose 2 s 넘게 없음) 기억한 포트 안에 몸이 들어가 있으면 isDocked 가 참이다 (`src/lift_pocket_stand.cpp`). Jazzy UndockRobot 은 isDocked 가 거짓이면
+  "Robot is not in the dock" 로 움직이지 않아, 다리 사이에서 실패했거나 도착 뒤 시간이 지나면 언도킹이 듣지 않았다. 이때는 리프트 CN 을 보내지 않는다.
 - 앞 끝이 입구 0.10 m 앞까지 온 뒤(costmap 충돌 검사가 꺼지는 곳)에는 새 스캔이 `pocket_scan_timeout`(0.3 s) 넘게 없어도 0 속도 + FailedToControl (`pocketScanStale`).
   예전에는 스캔이 끊기면 여유 검사가 돌지 않고 `pocket_lost_timeout` 은 입구 앞에서만 걸려, 기억한 자세로 눈을 감고 들어갔다.
 - 도착은 포트 축 깊이로 판정하고 바로 0 속도를 낸다. 그 뒤 `lift_action_mode`(H 2 = 최대) CN 명령.
 - 다리 사이에서는 도킹 서버 costmap 충돌 검사가 다리를 충돌로 보므로 H `dock_collision_threshold` 를 insert_depth + footprint 앞 + 0.1 로 넓혔다 (Jazzy 는 실행 중 못 바꿈).
-- 빠져나올 때는 관제가 같은 도크 종류로 UndockRobot 을 보내 staging_x_offset 만큼 곧게 후진한다 (TetraSingleManagement `lift-port-departure.ts`).
+- 빠져나올 때는 관제가 같은 도크 종류로 UndockRobot 을 보내 staging_x_offset 만큼 곧게 후진하고, 접근 지점(지도의 흐린 동그라미)까지 남으면 관제가 BackUp 으로 마저 간다 (TetraSingleManagement `lift-port-departure.ts`·`dock-exit.ts`).
 - 포트 치수(`pocket_inner_width`·`pocket_leg_length`·`pocket_insert_depth`)는 현장 실측값을 `tetra_config` navigation_h.yaml 에 넣는다.
 - **입구 기준 `pocket_reference`**(2026-12-14, M): `entrance`(기본, 다리 앞 끝) | `back_wall`(안쪽 끝 벽 − `pocket_leg_length`). M 전방 SICK(+-124°)은 다리 사이로 들어가면
   다리 앞 끝이 시야 뒤로 빠져, 다리 기준이면 보이는 첫 점이 로봇과 같이 앞으로 와 입구·도크 자세가 계속 깊어졌다. 벽 기준이면 사전 프레임에서 벽을 먼저 재고(`min_wall_points`)

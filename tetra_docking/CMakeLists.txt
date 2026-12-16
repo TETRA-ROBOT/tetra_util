@@ -67,6 +67,7 @@ add_library(tetra_docking_plugins SHARED
   src/contact_stop.cpp
   src/lift_pocket.cpp
   src/lift_pocket_wait.cpp
+  src/lift_pocket_stand.cpp
   src/pocket_detection.cpp
   src/tag_select.cpp
   src/marker_sources.cpp
@@ -143,6 +144,8 @@ if(BUILD_TESTING)
   ament_add_gtest(test_contact_settle test/test_contact_settle.cpp src/contact_settle_plan.cpp)
   # 리프트 포트 다리 사이에서 막혔을 때 기다리기·이어가기·실패 판단 (헤더만)
   ament_add_gtest(test_pocket_block_wait test/test_pocket_block_wait.cpp)
+  # 포트 안 단계: 마지막 밀기·포트 안에 서 있음 (헤더만)
+  ament_add_gtest(test_pocket_stage test/test_pocket_stage.cpp)
 endif()
 
 ament_export_include_directories(include)

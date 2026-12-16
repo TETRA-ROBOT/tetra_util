@@ -22,6 +22,7 @@
 #include "nav2_util/node_utils.hpp"
 #include "opennav_docking_core/docking_exceptions.hpp"
 #include "tetra_docking/lidar_marker.hpp"
+#include "tetra_docking/pocket_stage.hpp"
 
 namespace tetra_docking
 {
@@ -38,11 +39,6 @@ T declareAndGet(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const s
 {
   nav2_util::declare_parameter_if_not_declared(node, name, rclcpp::ParameterValue(default_value));
   return node->get_parameter(name).get_value<T>();
-}
-
-double frontOfRobotInPocket(const PocketPose & robot_in_pocket, const RectFootprint & footprint)
-{
-  return robot_in_pocket.x + footprint.front * std::cos(robot_in_pocket.yaw);
 }
 }  // namespace
 
@@ -155,7 +151,7 @@ bool TetraLiftDock::refineFromPocket(geometry_msgs::msg::PoseStamped & pose)
 
   const PocketPose robot_in_pocket = composePose(invertPose(pocket_in_fixed_), robot_in_fixed);
   checkPocketScanFresh(robot_in_pocket, now);
-  const bool entered = frontOfRobotInPocket(robot_in_pocket, footprint_) > 0.0;
+  const bool entered = pocketFrontDepth(robot_in_pocket, footprint_) > 0.0;
   if (!entered && (now - pocket_seen_).seconds() > pocket_lost_timeout_) {
     if (pocket_align_.stage == PocketAlignStage::kDriving) {
       // 정렬하며 몰던 중이면 세우고 다시 보일 때 멈춘 자리에서 다시 잰다
@@ -243,11 +239,19 @@ bool TetraLiftDock::updatePocketFromScan(const PocketPose & robot_in_fixed, cons
 void TetraLiftDock::checkPocketClearance(const std::vector<Point2> & points_in_base, const PocketPose & robot_in_pocket)
 {
   // 입구에서 멀리 있을 때는 다리가 아닌 주변 물체(벽·사람)를 보지 않는다. 그쪽은 도킹 서버의 costmap 충돌 검사가 맡는다
-  if (frontOfRobotInPocket(robot_in_pocket, footprint_) < -kClearanceCheckDistance) {
+  if (pocketFrontDepth(robot_in_pocket, footprint_) < -kClearanceCheckDistance) {
     return;
   }
   const auto clearance = pocketClearance(points_in_base);
   if (!pocketClear(clearance)) {
+    // 범퍼로 도착을 보는 작업대는 마지막 몇 cm 를 곧게 밀어 범퍼가 눌려야 끝난다. 여기서 서면 여유가 그대로라 시간 초과로 실패했다 (pocket_stage.hpp)
+    const double window = bumper_contact_.enabled() ? bumper_contact_.params().window : 0.0;
+    if (inFinalPocketPush(robot_in_pocket, insert_depth_, window)) {
+      RCLCPP_INFO_THROTTLE(node_->get_logger(), *node_->get_clock(), 1000,
+        "Pocket clearance left %.3f, right %.3f, front %.3f m in the final %.2f m; pushing on until the bumper is pressed",
+        clearance.left, clearance.right, clearance.front, window);
+      return;
+    }
     // 서서 기다리다 풀리면 돌아온다. 안 풀리면 FailedToControl (src/lift_pocket_wait.cpp)
     waitForPocketClear(points_in_base, clearance);
   }
@@ -264,7 +268,7 @@ void TetraLiftDock::checkPocketScanFresh(const PocketPose & robot_in_pocket, con
   }
   const double age = received.nanoseconds() == 0 ?
     std::numeric_limits<double>::infinity() : (now - received).seconds();
-  if (!pocketScanStale(frontOfRobotInPocket(robot_in_pocket, footprint_), kClearanceCheckDistance, age, pocket_scan_timeout_)) {
+  if (!pocketScanStale(pocketFrontDepth(robot_in_pocket, footprint_), kClearanceCheckDistance, age, pocket_scan_timeout_)) {
     return;
   }
   stop_pub_->publish(geometry_msgs::msg::Twist());
