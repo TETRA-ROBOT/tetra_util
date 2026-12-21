@@ -60,6 +60,20 @@ inline bool dockDepthReached(double depth, double lateral, double threshold, dou
 }
 
 /**
+ * 접점 신호가 올 때까지 밀어 넣기(push_until_contact)에서 더 밀지 않을 자리인가. ROS 없이 계산만 한다.
+ * 도크 자세를 push_max 넘게 지났으면 멈춘다(접점이 끝내 안 붙어도 충전기를 계속 밀지 않게). 그 전에 범퍼가 눌리면 bumper_guard 가 905 로 멈춘다.
+ * 도크 축에서 옆으로 크게 벗어났으면(지난 도킹의 자세가 남은 경우) 미는 것으로 보지 않고 멈춘다
+ * @param depth 도크 축(충전기 쪽 +)으로 본 로봇 깊이, 0 이면 도크 자세 (m)
+ * @param lateral 도크 축에서 로봇의 좌우 거리 (m)
+ * @param push_max 도크 자세를 지나 더 들어갈 수 있는 거리 (m)
+ * @param lateral_window 이보다 옆이면 멈춘다 (m)
+ */
+inline bool pushLimitReached(double depth, double lateral, double push_max, double lateral_window)
+{
+  return depth >= push_max || std::abs(lateral) > lateral_window;
+}
+
+/**
  * 깊이 도착 판정에 실제로 쓸 contact_overtravel. 접근 중(매 제어 주기 getRefinedPose)일 때만 더 깊게 본다.
  * isDocked() 는 도킹·언도킹 목표를 시작할 때도 불린다 ("이미 도킹됨" / "도크에 없음" 확인). 충전기에 서 있는 로봇은 접점이
  * 붙은 자리(MH 실측 도크 자세 + 7 mm)에 멈춰 있어, 그때도 더 깊게 보면 접점 신호가 잠깐 끊긴 사이(하루 1,300 회 넘게, 약 2 초)에

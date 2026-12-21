@@ -247,6 +247,18 @@ TEST(DecideLostTag, KeepsTheOldBehaviourWhenReacquireIsOff)
   EXPECT_EQ(decideLostTag(0.20, 9.0, 0.25, 8.0, 1.0, 4.0), LostTagAction::kFail);
 }
 
+// 계속 진입(lost_tag_continue): 확인한 도크면 오래 가려져도 마지막 자세로 들어간다. 거리 제한은 그대로다
+TEST(DecideLostTag, KeepsGoingToTheConfirmedDockWithoutTimeLimit)
+{
+  EXPECT_EQ(decideLostTag(0.53, 20.0, 0.25, 8.0, 1.0, 4.0, true), LostTagAction::kReacquire);
+  EXPECT_EQ(decideLostTag(0.20, 20.0, 0.25, 8.0, 1.0, 4.0, true), LostTagAction::kBlind);
+}
+
+TEST(DecideLostTag, KeepGoingStillRefusesFarAway)
+{
+  EXPECT_EQ(decideLostTag(1.4, 0.5, 0.25, 8.0, 1.0, 4.0, true), LostTagAction::kFail);
+}
+
 // 재시도 제자리 접근 (canRetryInPlace). M 실기 2026-11-19: staging 0.7 m 보다 0.1 m 멀리 서 있다가 첫 접근이 실패해,
 // staging 이 로봇 바로 뒤에 잡히고 전진 복귀가 30 초 안에 끝나지 않았다
 TEST(CanRetryInPlace, RetriesFromJustBeyondStaging)

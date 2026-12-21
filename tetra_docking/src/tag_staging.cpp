@@ -86,8 +86,11 @@ geometry_msgs::msg::PoseStamped TetraChargingDock::getStagingPose(
     // 첫 시도에서 이미 확인한 태그라 재시도는 확인·탐색 없이 바로 접근한다. 고정 yaw 도 첫 시도 값을 이어 쓴다
     tag_search_.markSeen();
   } else {
-    // 새 도킹: 지난 도킹의 탐색 상태·고정 yaw·고른 태그를 쓰지 않는다
+    // 새 도킹: 지난 도킹의 탐색 상태·고정 yaw·고른 태그·마지막 검출 자세를 쓰지 않는다.
+    // 마지막 검출 자세는 예전에는 blind_approach_timeout(8 s)이 지난 도킹 값을 막았지만, 계속 진입(lost_tag_continue)은 시간을 보지 않는다
     resetTagSearch();
+    last_detected_dock_pose_ = geometry_msgs::msg::PoseStamped();
+    push_logged_.store(false);
     locked_yaw_valid_ = false;
     session_tag_id_.store(-1);
     line_tracker_.resetSession();
@@ -244,11 +247,15 @@ bool TetraChargingDock::robotOnApproachLine(
 
 bool TetraChargingDock::isRetryingApproach()
 {
-  constexpr double kRetryWindow = 1.0;  // s. 실패 예외 → resetApproach 는 같은 제어 주기 안에서 일어난다
-  if (last_refine_time_.nanoseconds() == 0) {
+  // 실패 예외 → resetApproach 는 같은 제어 주기 안에서 일어난다. 접점 기다림(waitForCharge)이 시간 초과로 끝난 재시도도
+  // 잡도록 접근 시각만이 아니라 그 뒤 isCharging 호출까지 본다. 예전에는 5 초 기다린 뒤의 재시도를 새 도킹으로 보아
+  // staging 직접 주행을 시작했고, 도킹 서버가 바로 접근으로 들어가 904 로 끝났다 (실기 M 2026-12-21 12:19)
+  constexpr int64_t kRetryWindowNs = 1000000000;
+  const int64_t last_ns = approach_activity_ns_.load();
+  if (last_ns == 0) {
     return false;
   }
-  return (node_->now() - last_refine_time_).seconds() < kRetryWindow;
+  return node_->now().nanoseconds() - last_ns < kRetryWindowNs;
 }
 
 }  // namespace tetra_docking

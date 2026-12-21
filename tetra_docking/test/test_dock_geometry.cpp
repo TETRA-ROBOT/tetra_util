@@ -162,3 +162,17 @@ TEST(ActiveContactOvertravel, ParkedRobotStaysDockedWhenContactDrops)
   const double approaching = activeContactOvertravel(true, 0.015, 0.02, 0.25);
   EXPECT_FALSE(dockDepthReached(0.007, 0.0, 0.005, approaching, 0.10));
 }
+
+// 접점 신호까지 밀어 넣기 (push_until_contact): 도크 자세에 닿아도 접점이 없으면 상한까지 더 간다 (실기 M 2026-12-21)
+TEST(PushLimitReached, KeepsPushingPastTheDockPoseUntilTheLimit)
+{
+  EXPECT_FALSE(tetra_docking::pushLimitReached(-0.02, 0.0, 0.10, 0.10));
+  EXPECT_FALSE(tetra_docking::pushLimitReached(0.0, 0.0, 0.10, 0.10));
+  EXPECT_FALSE(tetra_docking::pushLimitReached(0.08, 0.01, 0.10, 0.10));
+  EXPECT_TRUE(tetra_docking::pushLimitReached(0.10, 0.0, 0.10, 0.10));
+}
+
+TEST(PushLimitReached, StopsWhenFarOffTheDockAxis)
+{
+  EXPECT_TRUE(tetra_docking::pushLimitReached(0.0, 0.15, 0.10, 0.10));
+}

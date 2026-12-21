@@ -58,6 +58,7 @@ add_library(tetra_docking_plugins SHARED
   src/bumper_guard.cpp
   src/approach_shaping.cpp
   src/dock_offset.cpp
+  src/approach_options.cpp
   src/staging_yaw_lock.cpp
   src/tag_search.cpp
   src/tag_search_plan.cpp

@@ -78,6 +78,15 @@ protected:
   bool refineFromTagDetection(geometry_msgs::msg::PoseStamped & pose, const std::string & id);
   bool approachDetectedDock(geometry_msgs::msg::PoseStamped & pose, const std::string & id);
   bool getBlindApproachPose(geometry_msgs::msg::PoseStamped & pose);
+  // 관제가 목표마다 넣는 접근 설정 (approach_options.cpp): 태그를 놓쳐도 계속 진입(lost_tag_continue),
+  // 접점 신호가 올 때까지 밀어 넣기(push_until_contact)
+  void configureApproachOptions(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name);
+  rcl_interfaces::msg::SetParametersResult onApproachOptionParameters(const std::vector<rclcpp::Parameter> & params);
+  bool isPushingForContact() const;
+  bool isPushLimitReached();
+  bool dockAxisOffset(double & depth, double & lateral);
+  // 접근 → 접점 기다림(isCharging) 으로 이어지는 마지막 시각 (재시도 판단, tag_staging.cpp isRetryingApproach)
+  void noteApproachActivity(bool start);
   bool isTagCloseAhead();
 
   // 라이다 도킹 마커(스테이션의 V 자 홈) 모드 (src/lidar_detection.cpp, detection_source: lidar)
@@ -280,6 +289,16 @@ protected:
   double lost_tag_reacquire_distance_{0.0};
   // 놓친 뒤 이 시간 안에 다시 보이지 않으면 검출 실패로 멈춘다 (s)
   double lost_tag_reacquire_time_{3.0};
+  // 켜면 놓친 뒤 시간 제한(reacquire_time·blind_approach_timeout) 없이 마지막 검출 자세로 계속 들어간다.
+  // 관제가 도킹 목표 직전에 관리자 설정 값을 넣는다 (파라미터 콜백 스레드와 도킹 액션 스레드가 같이 본다)
+  std::atomic<bool> lost_tag_continue_{false};
+  std::string approach_param_prefix_;
+  rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr approach_param_handle_;
+  // 켜면 접근 중에는 자세 도착을 도착으로 보지 않고 접점 신호까지 도크 자세 너머 push_until_contact_max 만큼 더 민다
+  std::atomic<bool> push_until_contact_{false};
+  double push_until_contact_max_{0.10};
+  std::atomic<bool> push_logged_{false};
+  std::atomic<int64_t> approach_activity_ns_{0};
   double undock_tag_distance_;
   double undock_tag_lateral_;
   geometry_msgs::msg::PoseStamped last_detected_dock_pose_;

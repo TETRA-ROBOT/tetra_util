@@ -111,6 +111,7 @@ void TetraChargingDock::configure(
   configureBumperGuard(node, name);
   configureApproachShaping(node, name);
   configureDockOffset(node, name);
+  configureApproachOptions(node, name);
   configureYawLock(node, name);
   configureTagSearch(node, name);
   configureLidarDetection(node, name);
@@ -189,6 +190,10 @@ bool TetraChargingDock::isDocked()
   if (undock_tag_distance_ > 0.0) {
     return isTagCloseAhead();
   }
+  // 접점 신호가 올 때까지 밀어 넣기: 접근 중에는 자세 도착으로 멈추지 않는다 (approach_options.cpp)
+  if (isPushingForContact()) {
+    return isPushLimitReached();
+  }
   if (docked_by_depth_) {
     return isDockDepthReached();
   }
@@ -197,6 +202,8 @@ bool TetraChargingDock::isDocked()
 
 bool TetraChargingDock::isCharging()
 {
+  // waitForCharge 가 부른다. 접근에서 이어진 호출이면 재시도 판단 시각을 늘린다 (접점 기다림이 1 초보다 길다)
+  noteApproachActivity(false);
   // 접점 뒤 범퍼가 눌려 있으면 풀릴 때까지 물러나고, 그동안은 충전으로 보지 않는다 (contact_settle.cpp)
   if (settleAfterContact()) {
     return false;

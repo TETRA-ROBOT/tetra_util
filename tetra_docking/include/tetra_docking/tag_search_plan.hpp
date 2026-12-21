@@ -55,10 +55,12 @@ enum class LostTagAction
  * @param blind_timeout 마지막 검출이 이보다 오래되면 어떤 것도 하지 않는다 (예전 도킹의 값)
  * @param reacquire_distance 이 거리 안에서 놓치면 다시 찾는다 (0 이면 끔)
  * @param reacquire_time 놓친 뒤 이 시간 안에 다시 보여야 한다 (s)
+ * @param keep_last_pose 이번 도킹에서 확인한 도크 자세로 시간 제한 없이 계속 들어간다 (lost_tag_continue).
+ *                       거리 제한은 그대로이고, 전체 시간은 도킹 서버 dock_approach_timeout 이 막는다
  */
 LostTagAction decideLostTag(
   double remaining, double since_detection, double blind_distance, double blind_timeout,
-  double reacquire_distance, double reacquire_time);
+  double reacquire_distance, double reacquire_time, bool keep_last_pose = false);
 
 // 재시도 때 staging 으로 되돌아가지 않고 제자리에서 다시 접근하는 범위.
 // 로봇이 staging 보다 도크에서 조금 멀면 staging 이 로봇 바로 뒤(도크 쪽)에 잡히는데, Jazzy 는 staging 복귀를 전진으로만 해

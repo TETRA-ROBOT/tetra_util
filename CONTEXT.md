@@ -60,7 +60,15 @@
      멈춘 채로 확인한다 (src/tag_search.cpp, M). 지나가며 스친 검출은 확인으로 보지 않는다
    (2026-11-18 부터 M·MH·EDU·SM 모두 켬, 값은 모델 navigation_*.yaml). 접근 중 blind 거리보다 멀리서 놓치면
    lost_tag_reacquire_distance 안에서는 마지막 검출 도크 자세(odom) 쪽으로 계속 몰아 다시 찾고, lost_tag_reacquire_time 안에
-   다시 안 보이면 멈춘다 (decideLostTag, src/refined_pose.cpp). 그래도 실패하면 docking_server max_retries(1)로 staging 부터 한 번 더
+   다시 안 보이면 멈춘다 (decideLostTag, src/refined_pose.cpp). lost_tag_continue(관제 관리자 설정 '마커를 놓쳐도 계속 진입', 기본 켬,
+   도킹 목표 직전에 SetParameters)가 켜져 있으면 시간 제한(reacquire_time·blind_approach_timeout) 없이 이번 도킹에서 확인한 도크 자세(odom)로
+   계속 들어간다 (거리 제한·dock_approach_timeout·범퍼 멈춤은 그대로). 그래서 새 도킹의 getStagingPose 가 마지막 검출 자세를 지운다.
+   그래도 실패하면 docking_server max_retries(YAML 1, 관제 '도킹 재시도 횟수'가 충전 목표마다 0~5 로 넣음)로 staging 부터 다시
+   push_until_contact(관제 '충전 신호가 올 때까지 밀어 넣기', 기본 켬, src/approach_options.cpp): 접근 중에는 자세가 도크 자세에 닿아도
+   isDocked 를 거짓으로 둬 도킹 서버가 v_linear_min 으로 계속 민다. 접점·도크 자세를 push_until_contact_max(0.10 m) 넘게 지남·도크 축 옆 0.1 m 밖·
+   범퍼 bumper_grace(905)에서 멈춘다 (실기 M 2026-12-21: docking_threshold 1 cm 안에서 멈춰 접점 없이 5 초 기다리다 실패).
+   재시도 판단(isRetryingApproach)은 접근 시각만이 아니라 그 뒤 waitForCharge 의 isCharging 호출까지 이어 본다: 예전에는 접점 기다림(5 s) 뒤 재시도를
+   새 도킹으로 보아 staging 직접 주행을 시작했고 도킹 서버가 곧바로 904 로 끝냈다
      (재시도 때 로봇이 staging 보다 0.15 m 안쪽으로 조금 멀리 서 있으면 Jazzy 전진 복귀가 반 바퀴를 돌아 30 초를 넘기므로
      그 자리에서 다시 접근한다: canRetryInPlace, src/tag_staging.cpp)
      재시도는 Jazzy 가 초기 인식 없이 바로 approachDock 으로 들어가 getRefinedPose 가 false 면 곧바로 904 로 끝내므로,

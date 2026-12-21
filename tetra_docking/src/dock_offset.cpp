@@ -125,26 +125,18 @@ bool TetraChargingDock::isDockDepthReached()
   if (dock_pose_.header.frame_id.empty()) {
     return false;
   }
-  try {
-    const auto robot = tf2_buffer_->lookupTransform(
-      dock_pose_.header.frame_id, base_frame_id_, tf2::TimePointZero);
-    const double dock_yaw = tf2::getYaw(dock_pose_.pose.orientation);
-    const double dx = robot.transform.translation.x - dock_pose_.pose.position.x;
-    const double dy = robot.transform.translation.y - dock_pose_.pose.position.y;
-    // 도크 축(도크 자세가 바라보는 방향, 충전기 쪽 +)으로 본 로봇 깊이. 0 이면 도크 자세 깊이, 음수면 아직 앞
-    const double depth = std::cos(dock_yaw) * dx + std::sin(dock_yaw) * dy;
-    const double lateral = -std::sin(dock_yaw) * dx + std::cos(dock_yaw) * dy;
-    // 깊이만 보면 반평면이라, 지난 도킹의 dock_pose_ 가 남아 있을 때 다른 곳에서도 "이미 도킹됨"이 된다. 도크 근처로 제한한다
-    // contact_overtravel 은 접근 중에만 더한다 (activeContactOvertravel 설명: 충전기 위 로봇의 시작 확인은 예전 판정)
-    const double since_refine = last_refine_time_.nanoseconds() == 0 ?
-      -1.0 : (node_->now() - last_refine_time_).seconds();
-    const double overtravel = activeContactOvertravel(
-      charge_requires_contact_, contact_overtravel_, since_refine, kApproachWindow);
-    return dockDepthReached(depth, lateral, docking_threshold_, overtravel, kDepthCheckWindow);
-  } catch (const tf2::TransformException & ex) {
-    RCLCPP_WARN(node_->get_logger(), "Dock depth check failed: %s", ex.what());
+  double depth = 0.0;
+  double lateral = 0.0;
+  if (!dockAxisOffset(depth, lateral)) {
     return false;
   }
+  // 깊이만 보면 반평면이라, 지난 도킹의 dock_pose_ 가 남아 있을 때 다른 곳에서도 "이미 도킹됨"이 된다. 도크 근처로 제한한다
+  // contact_overtravel 은 접근 중에만 더한다 (activeContactOvertravel 설명: 충전기 위 로봇의 시작 확인은 예전 판정)
+  const double since_refine = last_refine_time_.nanoseconds() == 0 ?
+    -1.0 : (node_->now() - last_refine_time_).seconds();
+  const double overtravel = activeContactOvertravel(
+    charge_requires_contact_, contact_overtravel_, since_refine, kApproachWindow);
+  return dockDepthReached(depth, lateral, docking_threshold_, overtravel, kDepthCheckWindow);
 }
 
 }  // namespace tetra_docking

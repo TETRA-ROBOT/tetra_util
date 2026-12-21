@@ -34,6 +34,7 @@ bool TetraChargingDock::refineDockPose(geometry_msgs::msg::PoseStamped & pose, c
 {
   last_refine_time_ = node_->now();
   last_refine_ns_.store(last_refine_time_.nanoseconds());
+  noteApproachActivity(true);
   contact_stop_logged_.store(false);
   stopIfBumperPressed();
   // 태그 staging 으로 직접 가는 중이면 도크 자세를 내지 않는다. 도킹 서버는 초기 인식 루프에서 기다리고 취소를 본다 (direct_staging.cpp)
@@ -149,7 +150,7 @@ bool TetraChargingDock::getBlindApproachPose(geometry_msgs::msg::PoseStamped & p
   const double since_detection = (node_->now() - last_detection_time_).seconds();
   switch (decideLostTag(
       remaining, since_detection, blind_approach_distance_, blind_approach_timeout_,
-      lost_tag_reacquire_distance_, lost_tag_reacquire_time_))
+      lost_tag_reacquire_distance_, lost_tag_reacquire_time_, lost_tag_continue_.load()))
   {
     case LostTagAction::kBlind:
       RCLCPP_INFO_THROTTLE(
@@ -159,8 +160,8 @@ bool TetraChargingDock::getBlindApproachPose(geometry_msgs::msg::PoseStamped & p
     case LostTagAction::kReacquire:
       RCLCPP_INFO_THROTTLE(
         node_->get_logger(), *node_->get_clock(), 1000,
-        "Dock tag lost %.2f m before the dock, turning toward its last position to find it again (%.1f s)",
-        remaining, since_detection);
+        "Dock tag lost %.2f m before the dock, driving on toward its last position to find it again (%.1f s%s)",
+        remaining, since_detection, lost_tag_continue_.load() ? ", no time limit" : "");
       break;
     case LostTagAction::kFail:
     default:

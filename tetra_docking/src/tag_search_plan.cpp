@@ -64,8 +64,13 @@ bool TagSearchState::needsConfirmation(bool search_enabled, bool yaw_lock_enable
 
 LostTagAction decideLostTag(
   double remaining, double since_detection, double blind_distance, double blind_timeout,
-  double reacquire_distance, double reacquire_time)
+  double reacquire_distance, double reacquire_time, bool keep_last_pose)
 {
+  // 계속 진입: 도크는 이번 도킹에서 멈춰 서서 확인한 자리라, 잠깐 가려지거나 시야 밖으로 빠졌다고 접근을 버리지 않는다.
+  // 예전에는 4 초(reacquire_time) 안에 다시 못 보면 904 로 끝나 도크 앞에서 멈췄다
+  if (keep_last_pose) {
+    since_detection = 0.0;
+  }
   if (since_detection > blind_timeout) {
     return LostTagAction::kFail;
   }
