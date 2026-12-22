@@ -137,6 +137,15 @@ protected:
   bool lookupPose2d(const std::string & target, const std::string & source, PocketPose & out);
   bool isDockedInPocket();
   bool standingInPocket();
+  // 관제가 "이 작업대 안에 서 있다"고 알려 준 언도킹 (src/lift_pocket_stand.cpp, <dock>.assume_docked).
+  // 관제·도킹 서버가 재시작해 도킹 기억이 없어도 UndockRobot 으로 곧게 후진하게 한다
+  bool standingByRequest();
+  std::atomic<bool> assume_docked_{false};
+  std::mutex assume_mutex_;
+  bool assume_origin_valid_{false};
+  PocketPose assume_origin_;
+  std::chrono::steady_clock::time_point assume_set_at_{};
+  std::chrono::steady_clock::time_point assume_started_at_{};
 
   std::string scan_topic_;
   std::string pocket_frame_;

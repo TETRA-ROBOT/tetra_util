@@ -11,6 +11,8 @@ namespace tetra_docking
 bool TetraLiftDock::getRefinedPose(geometry_msgs::msg::PoseStamped & pose, std::string id)
 {
   bumper_contact_logged_ = false;
+  // 도킹을 시작했다: 관제가 알려 준 언도킹 자리는 끝났다 (lift_pocket_stand.cpp)
+  assume_docked_ = false;
   stopIfPressedEarly();
   const bool found = refineLiftPose(pose, id);
   if (found) {

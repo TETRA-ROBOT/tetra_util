@@ -41,6 +41,8 @@ void TetraLiftDock::configureDetection(const rclcpp_lifecycle::LifecycleNode::Sh
   marker_prefixes_[2] = declare("alvar_frame_prefix", rclcpp::ParameterValue(std::string("alvar:"))).as_string();
   // 관제가 충전 도크와 같은 요청으로 넣는다. 이 도크는 마커 TF 를 그대로 쓰므로 크기는 쓰지 않는다
   declare("marker_size", rclcpp::ParameterValue(0.1));
+  // 관제가 언도킹 직전에 켠다: 이 작업대 안에 서 있다 (lift_pocket_stand.cpp standingByRequest)
+  declare("assume_docked", rclcpp::ParameterValue(false));
   // 켜면 마커 TF 를 충전 도크처럼 검출 자세로 보고 external_detection_*(마커면 → 도킹을 마친 base) 를 적용한다.
   // 끄면 예전처럼 마커 자세를 그대로 도크 자세로 쓴다 (M)
   tag_tf_as_detection_ = declare("tag_tf_as_detection", rclcpp::ParameterValue(false)).as_bool();
@@ -97,6 +99,7 @@ rcl_interfaces::msg::SetParametersResult TetraLiftDock::onParameters(const std::
   rcl_interfaces::msg::SetParametersResult result;
   result.successful = true;
   std::optional<DetectionSource> next_source;
+  std::optional<bool> next_assume;
   for (const auto & param : params) {
     if (param.get_name() == detection_param_name_) {
       const bool is_string = param.get_type() == rclcpp::ParameterType::PARAMETER_STRING;
@@ -109,6 +112,13 @@ rcl_interfaces::msg::SetParametersResult TetraLiftDock::onParameters(const std::
         return result;
       }
       next_source = source;
+    } else if (param.get_name() == param_prefix_ + "assume_docked") {
+      if (param.get_type() != rclcpp::ParameterType::PARAMETER_BOOL) {
+        result.successful = false;
+        result.reason = "assume_docked must be a bool";
+        return result;
+      }
+      next_assume = param.as_bool();
     } else if (param.get_name() == param_prefix_ + "marker_size") {
       const bool numeric = param.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE ||
         param.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER;
@@ -127,6 +137,12 @@ rcl_interfaces::msg::SetParametersResult TetraLiftDock::onParameters(const std::
   }
   if (next_source) {
     setDetectionSource(*next_source);
+  }
+  if (next_assume) {
+    std::lock_guard<std::mutex> lock(assume_mutex_);
+    assume_docked_ = *next_assume;
+    assume_origin_valid_ = false;
+    assume_set_at_ = std::chrono::steady_clock::now();
   }
   return result;
 }

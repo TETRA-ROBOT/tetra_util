@@ -89,6 +89,9 @@ bool TetraLiftDock::isDocked()
   if (detectionSource() == DetectionSource::kLidar && standingInPocket()) {
     return true;
   }
+  if (standingByRequest()) {
+    return true;
+  }
   bool docked = false;
   if (bumper_contact_.enabled()) {
     // 범퍼 접촉 도크는 자세·포트 깊이가 아니라 범퍼 눌림으로만 도착을 본다 (lift_bumper.cpp)

@@ -182,6 +182,9 @@
   (2026-12-16, `include/tetra_docking/pocket_stage.hpp`·`test/test_pocket_stage.cpp`. 실기 M: 앞 0 cm·오른쪽 0.8 cm 에서 서서 기다리다 10 초 뒤 905, 범퍼가 안 눌림).
 - 도킹 중이 아닐 때(getRefinedPose 2 s 넘게 없음) 기억한 포트 안에 몸이 들어가 있으면 isDocked 가 참이다 (`src/lift_pocket_stand.cpp`). Jazzy UndockRobot 은 isDocked 가 거짓이면
   "Robot is not in the dock" 로 움직이지 않아, 다리 사이에서 실패했거나 도착 뒤 시간이 지나면 언도킹이 듣지 않았다. 이때는 리프트 CN 을 보내지 않는다.
+- **관제가 알려 준 포트 안**(2026-12-22, `<dock>.assume_docked`, `standingByRequest`): 포트 기억은 메모리라 docking_server 가 다시 뜨면(관제 재시작) 다리 사이에 선 로봇도 isDocked 가 거짓이었다
+  (실기 H 작업대 4: 언도킹이 움직이지 않았고 Nav2 BackUp 은 다리를 충돌로 봤다). 관제가 등록 작업대 축 위에 선 로봇을 보면 UndockRobot 직전에 켠다. 처음 isDocked 를 물은 자리에서 0.3 m 안에 있는 동안 참이고,
+  켠 뒤 5 s 안에 언도킹이 시작되지 않거나 시작하고 45 s 가 지나면 스스로 잊는다(남아 있으면 다음 DockRobot 이 '이미 도크에 있음'으로 움직이지 않고 끝난다). 관제도 언도킹 뒤 끈다. getRefinedPose(도킹)도 끈다.
 - 앞 끝이 입구 0.10 m 앞까지 온 뒤(costmap 충돌 검사가 꺼지는 곳)에는 새 스캔이 `pocket_scan_timeout`(0.3 s) 넘게 없어도 0 속도 + FailedToControl (`pocketScanStale`).
   예전에는 스캔이 끊기면 여유 검사가 돌지 않고 `pocket_lost_timeout` 은 입구 앞에서만 걸려, 기억한 자세로 눈을 감고 들어갔다.
 - 도착은 포트 축 깊이로 판정하고 바로 0 속도를 낸다. 그 뒤 `lift_action_mode`(H 2 = 최대) CN 명령.
