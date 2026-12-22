@@ -171,6 +171,8 @@ bool TetraLiftDock::refineFromMarker(geometry_msgs::msg::PoseStamped & pose, con
     return false;
   }
   if (marker_locked_) {
+    // 들어가는 동안 스캔마다 벽·다리로 따라 옮긴다: odom 방향이 실제 회전을 놓쳐도 작업대에 맞춰 들어간다
+    followWorkstationAxis(AxisFollowParams{}, "entering");
     pose = marker_dock_;
     pose.header.stamp = now;
   } else if (!chooseMarkerDock(pose, detected, seen, marker_distance)) {

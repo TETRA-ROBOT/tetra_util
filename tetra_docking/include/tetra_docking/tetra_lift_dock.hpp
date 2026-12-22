@@ -11,6 +11,7 @@
 #include "geometry_msgs/msg/twist.hpp"
 #include "sensor_msgs/msg/laser_scan.hpp"
 #include "tetra_docking/marker_wall.hpp"
+#include "tetra_docking/axis_follow.hpp"
 #include "tf2_ros/buffer.h"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2/utils.h"
@@ -99,7 +100,15 @@ protected:
   // 뒤 벽으로 잰 방향 (src/lift_marker_wall.cpp). AMCL 방향 오차를 물려받는 등록 방향 대신 쓴다
   void configureMarkerWall(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name);
   // 서서 잰 뒤 벽 방향과 다리 사이 가운데 (등록 자세 기준 wall.offset, center.lateral)
-  bool measureWorkstation(const std::string & frame, const PocketPose & registered, WallHeading & wall, PocketCenter & center);
+  bool measureWorkstation(
+    const std::string & frame, const PocketPose & registered, WallHeading & wall, PocketCenter & center, bool quiet = false);
+  // 고정한 마커 도크 자세를 들어가는 동안·언도킹 전에 벽·다리로 따라 옮긴다 (src/lift_marker_follow.cpp, axis_follow.hpp)
+  bool followWorkstationAxis(const AxisFollowParams & params, const char * why);
+  void resetAxisFollow();
+  std::optional<double> follow_wall_gap_;
+  rclcpp::Time follow_scan_stamp_{0, 0, RCL_ROS_TIME};
+  double follow_lock_yaw_{0.0};
+  int follow_updates_{0};
   // 고정한 다리 사이 가운데선에 도크 자세의 좌우를 맞춘다 (깊이·방향은 그대로)
   void snapToPocketAxis(geometry_msgs::msg::PoseStamped & pose) const;
   bool marker_wall_{false};

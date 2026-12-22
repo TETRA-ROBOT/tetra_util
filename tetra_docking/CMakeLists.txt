@@ -80,6 +80,7 @@ add_library(tetra_docking_plugins SHARED
   src/lift_marker_align.cpp
   src/lift_marker_offset.cpp
   src/lift_marker_wall.cpp
+  src/lift_marker_follow.cpp
   src/marker_wall.cpp
   src/bumper_contact.cpp
   src/bumper_contact_tracker.cpp
@@ -148,6 +149,8 @@ if(BUILD_TESTING)
   ament_add_gtest(test_tag_select test/test_tag_select.cpp src/tag_select.cpp)
   # 마커 작업대 도킹의 뒤 벽 방향 (AMCL 대신 벽으로 도크 축 방향)
   ament_add_gtest(test_heading_priority test/test_heading_priority.cpp)
+  ament_add_gtest(test_axis_follow test/test_axis_follow.cpp src/pocket_detection.cpp)
+  ament_target_dependencies(test_axis_follow angles)
   ament_add_gtest(test_marker_wall test/test_marker_wall.cpp src/marker_wall.cpp src/line_dock.cpp src/pocket_detection.cpp)
   ament_target_dependencies(test_marker_wall angles)
   # 라이다 직선 도킹: 선분 찾기·선분 기준 도크 자세·후보 고르기

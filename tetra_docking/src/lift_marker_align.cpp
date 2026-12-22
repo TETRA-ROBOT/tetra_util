@@ -167,6 +167,8 @@ void TetraLiftDock::lockMarkerAverage(const geometry_msgs::msg::PoseStamped & de
     marker_dock_.pose.orientation = tf2::toMsg(q);
     marker_dock_valid_ = true;
     marker_locked_ = true;
+    resetAxisFollow();
+    follow_lock_yaw_ = dock.yaw;
     RCLCPP_INFO(
       node_->get_logger(), "Lift dock: locked the dock pose (%.3f, %.3f) %.1f deg from %zu marker detections (spread %.3f m / %.1f deg)",
       dock.x, dock.y, angles::to_degrees(dock.yaw), marker_average_.count(), marker_average_.positionSpread(),

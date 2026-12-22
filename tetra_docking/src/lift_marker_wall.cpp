@@ -45,7 +45,7 @@ void TetraLiftDock::configureMarkerWall(const rclcpp_lifecycle::LifecycleNode::S
 
 // 이번 도킹의 등록 자세(frame) 기준으로 뒤 벽 법선과 다리 사이 가운데를 잰다. 벽을 찾으면 true (가운데는 center.found)
 bool TetraLiftDock::measureWorkstation(
-  const std::string & frame, const PocketPose & registered, WallHeading & wall, PocketCenter & center)
+  const std::string & frame, const PocketPose & registered, WallHeading & wall, PocketCenter & center, bool quiet)
 {
   sensor_msgs::msg::LaserScan::SharedPtr scan;
   {
@@ -74,9 +74,15 @@ bool TetraLiftDock::measureWorkstation(
   wall = wallHeading(segments, marker_wall_params_);
   center = marker_pocket_center_ ? pocketCenter(segments, wall, marker_pocket_params_) : PocketCenter{};
   if (!wall.found) {
+    if (quiet) {
+      return false;
+    }
     RCLCPP_INFO_THROTTLE(
       node_->get_logger(), *node_->get_clock(), 3000, "Lift dock: no workstation wall in %zu scan points yet", points.size());
     return false;
+  }
+  if (quiet) {
+    return true;
   }
   if (center.found) {
     RCLCPP_INFO(

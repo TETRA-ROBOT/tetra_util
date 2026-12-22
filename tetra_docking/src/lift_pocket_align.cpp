@@ -125,6 +125,17 @@ bool TetraLiftDock::undockStagingOnAxis(
   if (!marker_locked_ || !marker_dock_valid_ || marker_dock_.header.frame_id != frame) {
     return false;
   }
+  // 서서 한 번 다시 잰다: 도킹을 마친 뒤 odom 방향이 작업대와 몇 도 어긋나 있으면 그 축으로 나와 또 비뚤었다 (17:03).
+  // 로봇이 서 있어 스캔과 TF 가 맞으므로 잰 값을 그대로 쓴다 (한 번에 12 도·10 cm 까지)
+  {
+    AxisFollowParams standing;
+    standing.max_yaw = 0.21;
+    standing.max_lateral = 0.10;
+    standing.max_depth = 0.10;
+    standing.gain = 1.0;
+    follow_scan_stamp_ = rclcpp::Time(0, 0, RCL_ROS_TIME);
+    followWorkstationAxis(standing, "before undocking");
+  }
   const double dx = pose.position.x - marker_dock_.pose.position.x;
   const double dy = pose.position.y - marker_dock_.pose.position.y;
   if (std::hypot(dx, dy) > kMaxDistanceFromDock) {
