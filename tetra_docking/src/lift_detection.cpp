@@ -215,7 +215,9 @@ bool TetraLiftDock::lookupMarkerDock(
       if (marker_registered_yaw_ && registeredYawIn(pose.header.frame_id, yaw)) {
         registered_yaw = yaw;
       }
-      applyExternalDetection(pose, registered_yaw);
+      // 뒤 벽·다리로 축을 잰 뒤에는 마커 방향이 아무리 달라도 축을 쓴다: AR 태그 방향은 20~30 도 튀어(자세 모호성)
+      // 0.62 m 이동량을 그 방향으로 더하면 도크 자세가 5 cm 얕아져 범퍼가 닿기 전에 실패했다 (실기 H 2026-12-22 15:3x)
+      applyExternalDetection(pose, registered_yaw, wall_yaw_locked_ || pocket_center_locked_);
       snapToPocketAxis(pose);
     }
     return true;
@@ -228,14 +230,20 @@ bool TetraLiftDock::lookupMarkerDock(
 // SimpleNonChargingDock 이 detected_dock_pose 토픽에 하는 것과 같다: 회전을 돌려 yaw 만 남기고, 그 방향으로 이동량을 더한다.
 // yaw_override 가 있으면(등록 작업대 방향) 마커 방향 대신 그 방향으로 이동량을 더한다: 멀리서 본 마커 방향은 한 장마다 7~9 도 흔들려
 // 0.62 m 이동량이 옆 10 cm 가까이 흔들렸다 (실기 H 2026-12-22). 마커와 등록 방향이 max_diff 넘게 다르면 마커가 다른 것이라 보고 마커 방향을 쓴다
-void TetraLiftDock::applyExternalDetection(geometry_msgs::msg::PoseStamped & pose, std::optional<double> yaw_override) const
+void TetraLiftDock::applyExternalDetection(
+  geometry_msgs::msg::PoseStamped & pose, std::optional<double> yaw_override, bool measured_axis) const
 {
   tf2::Quaternion marker;
   tf2::fromMsg(pose.pose.orientation, marker);
   double yaw = tf2::getYaw(marker * external_detection_rotation_);
   if (yaw_override) {
     const double diff = angles::shortest_angular_distance(*yaw_override, yaw);
-    if (std::abs(diff) <= marker_registered_yaw_max_diff_) {
+    if (measured_axis || std::abs(diff) <= marker_registered_yaw_max_diff_) {
+      if (measured_axis && std::abs(diff) > marker_registered_yaw_max_diff_) {
+        RCLCPP_INFO_THROTTLE(
+          node_->get_logger(), *node_->get_clock(), 5000,
+          "Lift dock: marker heading %.1f deg off the measured workstation axis; using the axis", angles::to_degrees(diff));
+      }
       yaw = *yaw_override;
     } else {
       RCLCPP_WARN_THROTTLE(

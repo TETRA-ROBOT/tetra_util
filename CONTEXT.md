@@ -191,6 +191,10 @@
     벽 법선과 나란하고 벽 앞에 있는 선분 중 간격이 `pocket_inner_width` ± 0.08 인 왼쪽·오른쪽 짝(가운데가 등록 축 `marker_pocket_center_max_offset` 0.25 m 안)을 찾아
     가운데선을 이번 도킹 동안 고정하고(`pocket_center_locked_`, 재시도도 이어 씀), 마커 도크 자세의 좌우와 방향을 그 선에 맞춘다(`snapToPocketAxis`, 깊이는 마커).
     그래서 작업대 마커 도킹에서는 영점 y 가 좌우에 영향을 주지 않는다. 다리를 못 보면 예전처럼 마커 위치. 서 있을 때만 잰다. **실기 도킹 확인 전.**
+    2026-12-22 15:3x 다시 실패 (다리는 찾음: 안쪽 면 +0.470 / -0.564, 가운데 -0.047, 정렬 0.004 m·-0.95°): 마커 방향이 벽 축보다 -22~-29° 틀려(AR 태그 자세 모호성)
+    `marker_registered_yaw_max_diff` 를 넘었다고 external_detection 이동량(-0.62 m)을 마커 방향으로 더해, 도크 자세가 약 4.6 cm 얕아졌다(좌우·방향은 snapToPocketAxis 가 고쳤지만 깊이는 아님)
+    → 범퍼가 눌리기 전에 '도크 자세 5 cm 지나도 안 눌림'(1908). 이제 벽·다리로 축을 잰 뒤(`wall_yaw_locked_ || pocket_center_locked_`)에는 차이와 상관없이 축 방향으로 더한다
+    (applyExternalDetection `measured_axis`). 이어진 서버 재시도는 정렬 없이 staging 에서 비스듬히 들어가 왼쪽 다리에 닿았다(비상정지) → 관제가 작업대 목표의 max_retries 를 0 으로 넣는다 (dock-retry.ts).
 - `marker_size` 도 선언만 한다(관제가 충전 도크와 같은 요청 모양으로 넣는다).
 - `lift_action_mode` 음수면 도착해도 CN 을 보내지 않는다 (리프트가 적재 장치가 아닌 MH 허리·리프트 없는 EDU·S·SM, 관제가 장치를 움직인다).
 

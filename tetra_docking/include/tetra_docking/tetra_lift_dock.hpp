@@ -130,7 +130,8 @@ protected:
   std::optional<double> marker_shift_;
   rclcpp::Time last_marker_refine_{0, 0, RCL_ROS_TIME};
   bool refineFromLine(geometry_msgs::msg::PoseStamped & pose);
-  void applyExternalDetection(geometry_msgs::msg::PoseStamped & pose, std::optional<double> yaw_override = std::nullopt) const;
+  void applyExternalDetection(
+    geometry_msgs::msg::PoseStamped & pose, std::optional<double> yaw_override = std::nullopt, bool measured_axis = false) const;
   bool tag_tf_as_detection_{false};
   bool isDockedAtLine();
   std::atomic<DetectionSource> detection_source_{DetectionSource::kTag};
