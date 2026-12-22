@@ -57,6 +57,12 @@ bool TetraLiftDock::chooseMarkerDock(
   geometry_msgs::msg::PoseStamped & pose, const geometry_msgs::msg::PoseStamped & detected, bool seen, double marker_distance)
 {
   if (seen && markerTrusted(marker_distance, marker_guide_)) {
+    // 멀리서 본 마커의 방향 흔들림이 비뚤게 들어가는 원인인지 보려고 남긴다 (실기 H 2026-12-22, 양옆 여유 6.6 cm)
+    RCLCPP_INFO_THROTTLE(
+      node_->get_logger(), *node_->get_clock(), 1000,
+      "Lift dock: marker %.2f m away, dock pose (%.3f, %.3f) yaw %.1f deg in %s", marker_distance,
+      detected.pose.position.x, detected.pose.position.y, tf2::getYaw(detected.pose.orientation) * 180.0 / M_PI,
+      detected.header.frame_id.c_str());
     pose = detected;
     marker_dock_ = detected;
     marker_dock_valid_ = true;
@@ -95,18 +101,31 @@ void TetraLiftDock::centerMarkerDock(geometry_msgs::msg::PoseStamped & pose)
     scan = latest_scan_;
     fresh = scan && (node_->now() - latest_scan_received_).seconds() <= kGuideScanTimeout;
   }
+  // 다리 사이에서 어디로 얼마나 틀어져 있었는지 실패 뒤에 알 수 있게 1 초마다 남긴다 (실기 H 2026-12-22 905 두 번)
   PocketPose robot;
-  std::vector<Point2> points;
-  if (fresh && lookupPose2d(pose.header.frame_id, base_frame_id_, robot) && scanPointsInBase(*scan, points)) {
-    const SideClearance clearance =
-      footprintClearance(points, footprint_, marker_guide_.side_reach, min_front_clearance_ + 0.10);
+  if (!lookupPose2d(pose.header.frame_id, base_frame_id_, robot)) {
+    RCLCPP_INFO_THROTTLE(node_->get_logger(), *node_->get_clock(), 1000, "Lift dock guide: no robot pose; not centering");
+  } else {
     const PocketPose robot_in_dock = composePose(invertPose(dock), robot);
-    const auto shift = centeringShift(clearance, robot_in_dock, marker_guide_);
-    if (shift) {
-      marker_shift_ = filterShift(marker_shift_, *shift, marker_guide_);
-      RCLCPP_DEBUG(
-        node_->get_logger(), "Lift dock: side clearance left %.3f right %.3f m, shifting dock %.3f m",
-        clearance.left, clearance.right, *marker_shift_);
+    std::vector<Point2> points;
+    if (!fresh || !scanPointsInBase(*scan, points)) {
+      RCLCPP_INFO_THROTTLE(
+        node_->get_logger(), *node_->get_clock(), 1000,
+        "Lift dock guide: robot %.3f m before dock, %.3f m left, yaw %.1f deg; no fresh scan, shift %.3f m",
+        -robot_in_dock.x, robot_in_dock.y, robot_in_dock.yaw * 180.0 / M_PI, marker_shift_.value_or(0.0));
+    } else {
+      const SideClearance clearance =
+        footprintClearance(points, footprint_, marker_guide_.side_reach, min_front_clearance_ + 0.10);
+      const auto shift = centeringShift(clearance, robot_in_dock, marker_guide_);
+      if (shift) {
+        marker_shift_ = filterShift(marker_shift_, *shift, marker_guide_);
+      }
+      RCLCPP_INFO_THROTTLE(
+        node_->get_logger(), *node_->get_clock(), 1000,
+        "Lift dock guide: robot %.3f m before dock, %.3f m left, yaw %.1f deg; side clearance left %.3f right %.3f m; "
+        "shift %.3f m%s",
+        -robot_in_dock.x, robot_in_dock.y, robot_in_dock.yaw * 180.0 / M_PI, clearance.left, clearance.right,
+        marker_shift_.value_or(0.0), shift ? "" : " (not measured this cycle)");
     }
   }
   if (!marker_shift_) {
