@@ -43,4 +43,38 @@ struct WallHeading
  */
 WallHeading wallHeading(const std::vector<LineSegment> & segments, const WallHeadingParams & params);
 
+// 다리 사이 가운데 재기 (marker_pocket_center). 실기 H 2026-12-22 13:57: 마커 + 카메라 영점(y +40 mm)으로 구한 도크 자세가
+// 다리 사이 가운데보다 약 9 cm 왼쪽이라 로봇이 ㄷ 자 작업대 왼쪽 다리를 밀며 들어갔다(범퍼가 안 눌려 실패, 바퀴가 헛돌아 방향 30 도 어긋남).
+// 같은 스캔으로 잰 다리 안쪽 면: 등록 자세 기준 왼쪽 +0.47 m, 오른쪽 -0.555 m (폭 1.02 m, 가운데 오른쪽 4 cm).
+// 마커는 도킹마다 좌우가 흔들리고 영점이 얼마인지도 작업대마다 다르다. 다리는 라이다로 mm 단위로 보인다.
+struct PocketCenterParams
+{
+  /** 두 다리 안쪽 면 사이 간격 (m, pocket_inner_width) */
+  double inner_width{1.0};
+  /** 잰 간격이 inner_width 와 이만큼 넘게 다르면 다리 짝이 아니다 (m) */
+  double max_width_error{0.08};
+  /** 다리로 볼 가장 짧은 선분 (m). 입구 앞에서는 다리 안쪽 면이 비스듬히 보여 짧다 */
+  double min_leg_length{0.12};
+  /** 축(벽 법선)과 이보다 더 돌아간 선분은 다리가 아니다 (rad) */
+  double max_leg_angle{0.2};
+  /** 가운데가 등록 축에서 이보다 멀면 다른 물체로 본다 (m) */
+  double max_center_offset{0.25};
+};
+
+struct PocketCenter
+{
+  bool found{false};
+  /** 벽 방향으로 돌린 등록 자세 기준, 다리 사이 가운데의 좌우 (m, 왼쪽 +) */
+  double lateral{0.0};
+  double width{0.0};
+  double left{0.0};
+  double right{0.0};
+};
+
+/**
+ * @param segments wallHeading 과 같은 등록 도크 자세 기준 프레임의 선분
+ * @param wall wallHeading 결과. 그 법선을 축으로 보고 벽보다 앞(입구 쪽)의 다리만 본다
+ */
+PocketCenter pocketCenter(const std::vector<LineSegment> & segments, const WallHeading & wall, const PocketCenterParams & params);
+
 }  // namespace tetra_docking

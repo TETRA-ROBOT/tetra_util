@@ -98,10 +98,18 @@ protected:
   std::string registered_yaw_frame_;
   // 뒤 벽으로 잰 방향 (src/lift_marker_wall.cpp). AMCL 방향 오차를 물려받는 등록 방향 대신 쓴다
   void configureMarkerWall(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name);
-  bool measureWallYaw(const std::string & frame, const PocketPose & registered, double & yaw);
+  // 서서 잰 뒤 벽 방향과 다리 사이 가운데 (등록 자세 기준 wall.offset, center.lateral)
+  bool measureWorkstation(const std::string & frame, const PocketPose & registered, WallHeading & wall, PocketCenter & center);
+  // 고정한 다리 사이 가운데선에 도크 자세의 좌우를 맞춘다 (깊이·방향은 그대로)
+  void snapToPocketAxis(geometry_msgs::msg::PoseStamped & pose) const;
   bool marker_wall_{false};
   WallHeadingParams marker_wall_params_;
   bool wall_yaw_locked_{false};
+  bool marker_pocket_center_{false};
+  PocketCenterParams marker_pocket_params_;
+  bool pocket_center_locked_{false};
+  // 다리 사이 가운데선 위의 한 점과 축 방향 (registered_yaw_frame_)
+  PocketPose pocket_axis_fixed_;
   PocketPose registered_fixed_pose_;
   MarkerDockAverage marker_average_;
   rclcpp::Time marker_average_settle_{0, 0, RCL_ROS_TIME};

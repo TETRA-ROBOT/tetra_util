@@ -49,6 +49,7 @@ bool TetraLiftDock::registeredYawIn(const std::string & frame, double & yaw)
       registered_yaw_fixed_ = registered_fixed_pose_.yaw;
       registered_yaw_frame_ = frame;
       wall_yaw_locked_ = false;
+      pocket_center_locked_ = false;
     } catch (const tf2::TransformException & ex) {
       RCLCPP_WARN_THROTTLE(
         node_->get_logger(), *node_->get_clock(), 2000, "Lift dock: registered workstation pose to %s failed: %s",
@@ -57,13 +58,33 @@ bool TetraLiftDock::registeredYawIn(const std::string & frame, double & yaw)
     }
   }
   // 움직이는 동안의 스캔은 TF 와 시각이 어긋나므로 입구 앞 정렬에서 서 있을 때만 잰다 (들어가는 중에는 바꾸지 않는다)
-  double wall_yaw = 0.0;
-  if (marker_wall_ && !wall_yaw_locked_ && markerAligning() && pocket_align_.stage != PocketAlignStage::kDriving &&
-    measureWallYaw(frame, registered_fixed_pose_, wall_yaw))
+  // 다리 사이 가운데도 같은 스캔으로 재 한 번 고정한다. 바꾸면 그 전에 모은 마커 평균은 버린다
+  WallHeading wall;
+  PocketCenter center;
+  if (marker_wall_ && (!wall_yaw_locked_ || (marker_pocket_center_ && !pocket_center_locked_)) && markerAligning() &&
+    pocket_align_.stage != PocketAlignStage::kDriving && measureWorkstation(frame, registered_fixed_pose_, wall, center))
   {
-    registered_yaw_fixed_ = wall_yaw;
-    wall_yaw_locked_ = true;
-    marker_average_.reset();
+    if (!wall_yaw_locked_) {
+      registered_yaw_fixed_ = angles::normalize_angle(registered_fixed_pose_.yaw + wall.offset);
+      wall_yaw_locked_ = true;
+      marker_average_.reset();
+      RCLCPP_INFO(
+        node_->get_logger(),
+        "Lift dock: workstation wall %.2f m long %.2f m ahead (rms %.4f m) turns the registered heading by %.1f deg; "
+        "using the wall heading %.1f deg in %s",
+        wall.length, wall.middle.x, wall.rms, angles::to_degrees(wall.offset), angles::to_degrees(*registered_yaw_fixed_), frame.c_str());
+    }
+    if (center.found && !pocket_center_locked_) {
+      // 벽 방향으로 돌린 등록 자세에서 좌우로 center.lateral 인 점. 축 방향은 고정한 방향
+      const PocketPose turned = composePose(registered_fixed_pose_, PocketPose{0.0, 0.0, wall.offset});
+      pocket_axis_fixed_ = composePose(turned, PocketPose{0.0, center.lateral, 0.0});
+      pocket_axis_fixed_.yaw = *registered_yaw_fixed_;
+      pocket_center_locked_ = true;
+      marker_average_.reset();
+      RCLCPP_INFO(
+        node_->get_logger(), "Lift dock: centring the dock pose between the workstation legs (%+.3f m from the registered axis)",
+        center.lateral);
+    }
   }
   yaw = *registered_yaw_fixed_;
   return true;

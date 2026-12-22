@@ -216,6 +216,7 @@ bool TetraLiftDock::lookupMarkerDock(
         registered_yaw = yaw;
       }
       applyExternalDetection(pose, registered_yaw);
+      snapToPocketAxis(pose);
     }
     return true;
   } catch (const tf2::TransformException & ex) {

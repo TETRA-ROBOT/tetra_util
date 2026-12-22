@@ -101,6 +101,7 @@ geometry_msgs::msg::PoseStamped TetraLiftDock::getStagingPose(
   if (!retry) {
     registered_yaw_fixed_.reset();
     wall_yaw_locked_ = false;
+    pocket_center_locked_ = false;
   }
   geometry_msgs::msg::PoseStamped here;
   if (retry && retryStagingHere(pose, frame, here)) {
