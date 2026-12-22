@@ -19,6 +19,7 @@
 #include "geometry_msgs/msg/pose2_d.hpp"
 #include "nav2_util/node_utils.hpp"
 #include "opennav_docking_core/docking_exceptions.hpp"
+#include "tf2/utils.h"
 
 namespace tetra_docking
 {
@@ -92,6 +93,10 @@ geometry_msgs::msg::PoseStamped TetraLiftDock::getStagingPose(
       return last.nanoseconds() != 0 && (node_->now() - last).seconds() < kRetryGap;
     };
   const bool retry = recent(last_pocket_refine_) || recent(last_marker_refine_);
+  geometry_msgs::msg::PoseStamped on_axis;
+  if (!retry && undockStagingOnAxis(pose, frame, on_axis)) {
+    return on_axis;
+  }
   pocket_align_.skip_next_session = retry;
   marker_retry_ = retry;
   // 마커 방식이 방향을 빌려 쓰는 등록 작업대 자세 (지도 프레임). 처음과 재시도 모두 같은 등록 자세로 불린다
@@ -108,6 +113,31 @@ geometry_msgs::msg::PoseStamped TetraLiftDock::getStagingPose(
     return here;
   }
   return SimpleNonChargingDock::getStagingPose(pose, frame);
+}
+
+// 언도킹: Jazzy 는 지금 로봇 자세(고정 프레임)를 도크 자세로 보고 그 방향으로 staging 을 잡아, 몇 도 비뚤게 선 로봇이
+// 1.4 m 뒤에서 옆으로 십여 cm 벗어났다 (실기 H 2026-12-22 15:50: 접근 지점 옆 벽에서 26 cm 에 서서 충돌 감시가 회전·후진을 막음).
+// 이번에 마커로 고정한 도크 자세(다리·벽 축) 위에 서 있으면 그 축의 staging 으로 물러난다. 도킹은 지도 프레임 등록 자세로 불러 갈리지 않는다
+bool TetraLiftDock::undockStagingOnAxis(
+  const geometry_msgs::msg::Pose & pose, const std::string & frame, geometry_msgs::msg::PoseStamped & staging)
+{
+  constexpr double kMaxDistanceFromDock = 0.3;
+  if (!marker_locked_ || !marker_dock_valid_ || marker_dock_.header.frame_id != frame) {
+    return false;
+  }
+  const double dx = pose.position.x - marker_dock_.pose.position.x;
+  const double dy = pose.position.y - marker_dock_.pose.position.y;
+  if (std::hypot(dx, dy) > kMaxDistanceFromDock) {
+    return false;
+  }
+  const double axis_yaw = tf2::getYaw(marker_dock_.pose.orientation);
+  RCLCPP_INFO(
+    node_->get_logger(),
+    "Lift dock: undocking along the locked workstation axis (robot %.3f m off the axis, heading %.1f deg off)",
+    -std::sin(axis_yaw) * dx + std::cos(axis_yaw) * dy,
+    angles::to_degrees(angles::shortest_angular_distance(axis_yaw, tf2::getYaw(pose.orientation))));
+  staging = SimpleNonChargingDock::getStagingPose(marker_dock_.pose, frame);
+  return true;
 }
 
 // 새 도킹 목표(refineFromPocket 이 기억한 포트를 버릴 때)마다 부른다

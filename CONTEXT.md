@@ -199,6 +199,9 @@
     (충전 도크가 approach_shaping.cpp 로 막던 것과 같은 현상, 작업대 도크에는 없었다). **마커 마지막 구간 heading 우선**(`marker_heading_priority_near/far`, H 0.15/0.40,
     `src/lift_bumper.cpp` shapeMarkerFinalApproach, 순수 `include/tetra_docking/heading_priority.hpp`·`test/test_heading_priority.cpp`): 고정한 마커 도크 자세로 들어갈 때
     far 부터 목표를 로봇의 옆 위치로 옮겨 near 안에서는 도크 방향만 맞추며 곧게 들어간다. 범퍼 접촉 판단 기준은 옮기기 전 자세다. **실기 확인 전.**
+    같은 도킹의 언도킹은 Jazzy 가 지금 로봇 자세 방향으로 staging 을 잡아 1.4 m 뒤에서 접근 지점 옆으로 14 cm 벗어났고, 그 옆 벽(로봇 옆면에서 26 cm)이
+    collision_monitor 회전·후진 다각형(±0.70 m)에 걸려 다음 출발이 그 자리에서 움직이지 못했다 (16:34). **언도킹을 고정한 축으로**(`undockStagingOnAxis`, src/lift_pocket_align.cpp):
+    이번에 마커로 고정한 도크 자세(고정 프레임) 0.3 m 안에서 언도킹하면 그 자세로 staging 을 잡아 graceful 제어기가 축 위로 물러난다. 재시작으로 기억이 없으면 예전처럼. **실기 확인 전.**
 - `marker_size` 도 선언만 한다(관제가 충전 도크와 같은 요청 모양으로 넣는다).
 - `lift_action_mode` 음수면 도착해도 CN 을 보내지 않는다 (리프트가 적재 장치가 아닌 MH 허리·리프트 없는 EDU·S·SM, 관제가 장치를 움직인다).
 

@@ -115,6 +115,9 @@ protected:
   rclcpp::Time marker_average_settle_{0, 0, RCL_ROS_TIME};
   rclcpp::Time last_marker_stamp_{0, 0, RCL_ROS_TIME};
   bool marker_locked_{false};
+  // 언도킹을 고정한 작업대 축의 staging 으로 (src/lift_pocket_align.cpp)
+  bool undockStagingOnAxis(
+    const geometry_msgs::msg::Pose & pose, const std::string & frame, geometry_msgs::msg::PoseStamped & staging);
   // 마커 마지막 구간 heading 우선 (src/lift_bumper.cpp, heading_priority.hpp)
   void configureMarkerHeadingPriority(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name);
   void shapeMarkerFinalApproach(geometry_msgs::msg::PoseStamped & pose);
