@@ -5,6 +5,8 @@
 // (SM 은 RGB 센서가 중심에서 옆으로 치우쳐 더 일찍 놓쳤다).
 #include "tetra_docking/tetra_charging_dock.hpp"
 #include "nav2_util/node_utils.hpp"
+#include "nav2_util/geometry_utils.hpp"
+#include "tetra_docking/backward_projection.hpp"
 #include "angles/angles.h"
 #include "tetra_docking/tag_search_plan.hpp"
 
@@ -77,7 +79,11 @@ geometry_msgs::msg::PoseStamped TetraChargingDock::getStagingPose(
   // 지난 도킹이 staging 직접 주행 중에 취소·실패로 끝났으면 남은 주행을 버린다
   direct_staging_.active = false;
   if (isUndockRequest(pose, frame)) {
-    return SimpleChargingDock::getStagingPose(pose, frame);
+    // 후진 도킹이면 Jazzy 서버가 뒤집지 않은 로봇 방향을 도크 방향으로 돌려 staging 이 충전기 반대쪽에 서게 한다 (backward_projection.hpp)
+    geometry_msgs::msg::Pose dock_like = pose;
+    dock_like.orientation = nav2_util::geometry_utils::orientationAroundZAxis(
+      undockDockYaw(tf2::getYaw(pose.orientation), jazzy_backward_fix_));
+    return SimpleChargingDock::getStagingPose(dock_like, frame);
   }
   if (isRetryingApproach()) {
     // 재시도(resetApproach): 도킹 서버는 초기 인식 없이 바로 접근(approachDock)으로 들어가 getRefinedPose 가 false 면

@@ -230,6 +230,8 @@ protected:
   double reseat_speed_{0.015};
   double reseat_max_{0.03};
   double reseat_sign_{1.0};
+  // Jazzy 1.3.10 후진 도킹 제어 목표·언도킹 staging 보정 (backward_projection.hpp). 서버 dock_backwards 이고 <plugin>.jazzy_backward_fix 이면 켬
+  bool jazzy_backward_fix_{false};
   int64_t reseat_refine_ns_{0};
   int64_t reseat_last_step_ns_{0};
   double reseat_x0_{0.0};

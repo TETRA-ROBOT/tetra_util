@@ -8,6 +8,7 @@
 // 휠 드라이버(bumper_stop)는 앞 범퍼가 눌린 동안 전진을 막으므로 눌린 뒤에는 더 밀리지 않는다. 언도킹은 후진이라 막히지 않는다
 #include "tetra_docking/tetra_charging_dock.hpp"
 #include "opennav_docking_core/docking_exceptions.hpp"
+#include "tetra_docking/backward_projection.hpp"
 
 namespace tetra_docking
 {
@@ -19,6 +20,9 @@ bool TetraChargingDock::getRefinedPose(geometry_msgs::msg::PoseStamped & pose, s
   if (found) {
     // 제어 목표(shapeFinalApproach)는 옆으로만 옮겨 도크 축 깊이는 그대로다
     bumper_contact_.rememberReference(pose);
+    // 도착·범퍼 판정 기준을 남긴 뒤에 옮긴다: 서버에 주는 제어 목표만 Jazzy 후진 투영 버그를 상쇄한다
+    compensateBackwardProjection(
+      pose.pose.position.x, pose.pose.position.y, tf2::getYaw(pose.pose.orientation), jazzy_backward_fix_);
   }
   return found;
 }

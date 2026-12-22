@@ -41,6 +41,10 @@ void TetraChargingDock::configureContactReseat(
     node->get_parameter("dock_backwards", backwards);
   }
   reseat_sign_ = backwards ? -1.0 : 1.0;
+  // Nav2 를 후진 도킹을 고친 판(main)으로 올리면 끈다 (backward_projection.hpp)
+  nav2_util::declare_parameter_if_not_declared(
+    node, name + ".jazzy_backward_fix", rclcpp::ParameterValue(true));
+  jazzy_backward_fix_ = backwards && node->get_parameter(name + ".jazzy_backward_fix").as_bool();
 }
 
 void TetraChargingDock::resetContactReseat()
