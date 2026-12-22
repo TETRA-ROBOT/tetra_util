@@ -8,11 +8,15 @@
 //      방향은 등록 작업대 방향이고 마커에서는 위치만 쓴다 (applyExternalDetection).
 //   2. 평균 도크 자세에서 insert_depth 앞을 입구로 보고 alignBeforeEntry 로 축 위 입구 앞 자리에 곧게 선다 (회전 → 직진 → 회전, costmap 검사).
 //   3. 다시 서서 모아 축에서 허용 안이면 정렬 끝. 그 마지막 평균 도크 자세를 고정하고 들어간다 (가까운 마커는 어차피 믿지 않는다).
-// 서버 재시도는 초기 인식이 없어 정렬하지 않고, 고정한 도크 자세가 있으면 그대로 쓴다.
+// 서버 재시도는 초기 인식이 없어 정렬하지 않고, 고정한 도크 자세가 있으면 그대로 쓴다. 정렬이 실패해도 그때까지 모은 평균을 고정하고,
+// 로봇이 입구 앞 축 근처면 staging 으로 돌아가지 않고 그 자리에서 다시 들어간다 (retryStagingHere).
+// 등록 방향은 도킹 한 번 동안 처음 옮긴 값을 쓴다: 실기 H 2026-12-22 12:39 정렬 주행(0.25~0.34 m)마다 AMCL 이 map→odom 을 고쳐
+// 축이 ±1.3 도 돌아, 매번 축 반대쪽 2~3 cm 로 보였다 (같은 정렬 안 흩어짐은 0.0 도). 몇 m 안의 odom 이 그보다 곧다.
 // 입구는 등록·마커 어느 쪽에서도 정확히 모르므로 pocket_insert_depth 로 잡는다 (H: 실제 입구보다 약 0.12 m 바깥, 더 멀리서 선다).
 #include "tetra_docking/tetra_lift_dock.hpp"
 
 #include "angles/angles.h"
+#include "opennav_docking_core/docking_exceptions.hpp"
 
 namespace tetra_docking
 {
@@ -31,15 +35,21 @@ void TetraLiftDock::resetMarkerAlign(bool retry)
   resetPocketAlign(marker_align_enabled_);
 }
 
-// getStagingPose 가 받아 둔 등록 작업대 자세의 방향을 frame(도킹 서버 고정 프레임, 보통 odom)에서 구한다
+// getStagingPose 가 받아 둔 등록 작업대 자세의 방향을 frame(도킹 서버 고정 프레임, 보통 odom)에서 구한다. 도킹 한 번 동안 처음 값을 쓴다
 bool TetraLiftDock::registeredYawIn(const std::string & frame, double & yaw)
 {
   if (registered_dock_.header.frame_id.empty()) {
     return false;
   }
+  if (registered_yaw_fixed_ && registered_yaw_frame_ == frame) {
+    yaw = *registered_yaw_fixed_;
+    return true;
+  }
   try {
     const auto registered = tf2_buffer_->transform(registered_dock_, frame, tf2::durationFromSec(0.1));
     yaw = tf2::getYaw(registered.pose.orientation);
+    registered_yaw_fixed_ = yaw;
+    registered_yaw_frame_ = frame;
     return true;
   } catch (const tf2::TransformException & ex) {
     RCLCPP_WARN_THROTTLE(
@@ -84,7 +94,15 @@ bool TetraLiftDock::alignToMarker(
     return true;
   }
   const bool settling_before = a.stage == PocketAlignStage::kSettling;
-  if (alignBeforeEntry(robot, now)) {
+  bool aligning = false;
+  try {
+    aligning = alignBeforeEntry(robot, now);
+  } catch (const opennav_docking_core::FailedToControl &) {
+    // 서버 재시도는 정렬 없이 들어간다. 한 장 검출보다 서서 모은 평균이 낫다
+    lockMarkerAverage(detected, now);
+    throw;
+  }
+  if (aligning) {
     if (settling_before && a.stage == PocketAlignStage::kDriving) {
       RCLCPP_INFO(
         node_->get_logger(), "Lift dock: %zu marker detections, dock spread %.3f m / %.1f deg",
@@ -93,7 +111,18 @@ bool TetraLiftDock::alignToMarker(
     return true;
   }
   // 정렬이 끝났다 (또는 이미 입구라 건너뛰었다). 멈춰서 충분히 모았으면 그 평균을 이번 도킹의 도크 자세로 고정한다
-  if (marker_average_.count() >= static_cast<std::size_t>(std::max(1, a.settle_detections))) {
+  lockMarkerAverage(detected, now);
+  return false;
+}
+
+bool TetraLiftDock::markerAligning() const
+{
+  return marker_align_enabled_ && pocket_align_.stage != PocketAlignStage::kDone;
+}
+
+void TetraLiftDock::lockMarkerAverage(const geometry_msgs::msg::PoseStamped & detected, const rclcpp::Time & now)
+{
+  if (marker_average_.count() >= static_cast<std::size_t>(std::max(1, pocket_align_.settle_detections))) {
     const PocketPose dock = marker_average_.mean();
     marker_dock_ = detected;
     marker_dock_.header.stamp = now;
@@ -110,7 +139,44 @@ bool TetraLiftDock::alignToMarker(
       dock.x, dock.y, angles::to_degrees(dock.yaw), marker_average_.count(), marker_average_.positionSpread(),
       angles::to_degrees(marker_average_.yawSpread()));
   }
-  return false;
+}
+
+// 서버 재시도의 staging: 마커 정렬을 쓰는 도킹에서 로봇이 아직 입구 앞, 등록 축 근처면 지금 자리를 staging 으로 준다.
+// Jazzy resetApproach 는 후진 제어로 staging 에 가는데, 정렬 뒤 로봇은 staging 보다 조금 뒤에 서 있곤 해 앞쪽 staging 으로
+// 후진하려 돌기만 하다 60 초를 넘겼다 (실기 H 2026-12-22 12:41). 판단은 canRetryBeforeEntry (pocket_align_plan.cpp)
+bool TetraLiftDock::retryStagingHere(
+  const geometry_msgs::msg::Pose & dock, const std::string & frame, geometry_msgs::msg::PoseStamped & out)
+{
+  constexpr double kMaxBack = 1.2;
+  constexpr double kMaxLateral = 0.15;
+  constexpr double kMaxYaw = 0.15;
+  if (!marker_align_enabled_ || detectionSource() == DetectionSource::kLidar ||
+    detectionSource() == DetectionSource::kLidarLine)
+  {
+    return false;
+  }
+  PocketPose robot;
+  if (!lookupPose2d(frame, base_frame_id_, robot)) {
+    return false;
+  }
+  const PocketPose entrance = composePose(
+    PocketPose{dock.position.x, dock.position.y, tf2::getYaw(dock.orientation)}, PocketPose{-insert_depth_, 0.0, 0.0});
+  const PocketPose robot_in_pocket = composePose(invertPose(entrance), robot);
+  if (!canRetryBeforeEntry(robot_in_pocket, footprint_.front, 0.02, kMaxBack, kMaxLateral, kMaxYaw)) {
+    return false;
+  }
+  out.header.frame_id = frame;
+  out.header.stamp = node_->now();
+  out.pose.position.x = robot.x;
+  out.pose.position.y = robot.y;
+  out.pose.position.z = 0.0;
+  tf2::Quaternion q;
+  q.setRPY(0.0, 0.0, robot.yaw);
+  out.pose.orientation = tf2::toMsg(q);
+  RCLCPP_INFO(
+    node_->get_logger(), "Lift dock: retrying from here (front %.3f m before the entrance, %.3f m off, %.1f deg) instead of the staging pose",
+    -(robot_in_pocket.x + footprint_.front), robot_in_pocket.y, angles::to_degrees(robot_in_pocket.yaw));
+  return true;
 }
 
 }  // namespace tetra_docking

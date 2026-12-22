@@ -78,10 +78,16 @@ protected:
   bool alignToMarker(
     const geometry_msgs::msg::PoseStamped & detected, bool seen, bool fresh, double marker_distance, const rclcpp::Time & now);
   void resetMarkerAlign(bool retry);
+  bool markerAligning() const;
+  void lockMarkerAverage(const geometry_msgs::msg::PoseStamped & detected, const rclcpp::Time & now);
+  bool retryStagingHere(const geometry_msgs::msg::Pose & dock, const std::string & frame, geometry_msgs::msg::PoseStamped & out);
   bool marker_align_enabled_{false};
   bool marker_registered_yaw_{false};
   double marker_registered_yaw_max_diff_{0.35};
   geometry_msgs::msg::PoseStamped registered_dock_;
+  // 등록 방향을 고정 프레임으로 옮긴 값. 도킹 한 번 동안 처음 값을 쓴다 (AMCL 이 움직일 때마다 map→odom 을 고쳐 축이 돌았다)
+  std::optional<double> registered_yaw_fixed_;
+  std::string registered_yaw_frame_;
   MarkerDockAverage marker_average_;
   rclcpp::Time marker_average_settle_{0, 0, RCL_ROS_TIME};
   rclcpp::Time last_marker_stamp_{0, 0, RCL_ROS_TIME};

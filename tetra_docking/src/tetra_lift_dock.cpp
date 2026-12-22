@@ -80,6 +80,11 @@ bool TetraLiftDock::refineLiftPose(geometry_msgs::msg::PoseStamped & pose, const
   if (refineFromMarker(pose, id)) {
     return true;
   }
+  // 입구 앞 정렬 중에는 등록 자세로 넘어가지 않는다. 넘어가면 true 라 도킹 서버가 초기 인식을 끝내고 graceful 제어기 명령을
+  // 정렬 명령과 같은 cmd_vel 에 같이 내, 정렬이 매번 축 반대쪽 2~3 cm 로 끝났다 (실기 H 2026-12-22 12:39, 3 번 모두 실패)
+  if (markerAligning()) {
+    return false;
+  }
   return SimpleNonChargingDock::getRefinedPose(pose, id);
 }
 

@@ -40,4 +40,13 @@ bool pocketAligned(const PocketPose & robot_in_pocket, const PocketAlignParams &
  */
 PocketPose pocketAlignTarget(const PocketPose & robot_in_pocket, const PocketAlignParams & params);
 
+/**
+ * 서버 재시도(resetApproach)를 staging 으로 돌아가지 않고 지금 자리에서 해도 되는지.
+ * 앞 끝이 아직 입구 앞(margin)이고, 입구에서 max_back 안, 축에서 max_lateral·max_yaw 안이어야 한다.
+ * 실기 H 2026-12-22 12:41: 정렬 실패 뒤 로봇은 staging 보다 8 cm 뒤에 있었고, Jazzy 는 후진 제어로 앞쪽 staging 에 가려다
+ * 돌기만 하다 60 초(Timed out resetting dock approach)를 넘겼다
+ */
+bool canRetryBeforeEntry(
+  const PocketPose & robot_in_pocket, double front, double margin, double max_back, double max_lateral, double max_yaw);
+
 }  // namespace tetra_docking

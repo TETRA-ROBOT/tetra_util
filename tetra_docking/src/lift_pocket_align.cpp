@@ -97,6 +97,13 @@ geometry_msgs::msg::PoseStamped TetraLiftDock::getStagingPose(
   registered_dock_.header.frame_id = frame;
   registered_dock_.header.stamp = rclcpp::Time(0);
   registered_dock_.pose = pose;
+  if (!retry) {
+    registered_yaw_fixed_.reset();
+  }
+  geometry_msgs::msg::PoseStamped here;
+  if (retry && retryStagingHere(pose, frame, here)) {
+    return here;
+  }
   return SimpleNonChargingDock::getStagingPose(pose, frame);
 }
 

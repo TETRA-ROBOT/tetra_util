@@ -88,3 +88,20 @@ TEST(PocketAlignPlan, DirectDriveEndsOnTheAxisWithinTolerance)
     EXPECT_TRUE(tetra_docking::canAlignBeforeEntry({robot.x, robot.y, robot.yaw}, params.front, 0.2));
   }
 }
+
+TEST(PocketAlignPlan, RetriesInPlaceOnlyBeforeTheEntranceNearTheAxis)
+{
+  // 실기 H 2026-12-22 12:41: 정렬 3 번 뒤 앞 끝이 입구 0.55 m 앞, 축에서 2.7 cm, 1.4 도
+  const double front = 0.434;
+  const auto retry = [front](const PocketPose & robot) {
+      return tetra_docking::canRetryBeforeEntry(robot, front, 0.02, 1.2, 0.15, 0.15);
+    };
+  EXPECT_TRUE(retry({-0.984, -0.027, 0.024}));
+  // 이미 다리 사이에 들어갔으면 staging 으로 나간다
+  EXPECT_FALSE(retry({-0.40, 0.0, 0.0}));
+  // 축에서 멀거나 틀어졌으면 staging 으로 간다
+  EXPECT_FALSE(retry({-0.984, 0.20, 0.0}));
+  EXPECT_FALSE(retry({-0.984, 0.0, 0.3}));
+  // 너무 멀면 staging 으로 간다
+  EXPECT_FALSE(retry({-2.0, 0.0, 0.0}));
+}

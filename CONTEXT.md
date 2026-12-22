@@ -162,7 +162,15 @@
     graceful 제어기가 다리 사이로 28° 꺾어 들어가다 다리 끝에 부딪쳤다. `marker_use_registered_yaw` 면 external_detection 이동량을 마커 방향이 아니라 등록 작업대 방향(getStagingPose 가 받은 자세를 TF 로 옮김)으로 더한다
     (둘 차이가 `marker_registered_yaw_max_diff` 넘으면 마커 방향). `marker_align` 이면 초기 인식 동안 서서 새 마커 검출(TF 시각이 바뀐 것, 믿는 거리 밖)을 평균해
     입구(도크 자세 − `pocket_insert_depth`)를 정하고 lidar 포트와 같은 `alignBeforeEntry`(pocket_align_* 값)로 축 위 입구 앞에 곧게 선 뒤, 마지막 평균 도크 자세를 이번 도킹 동안 고정한다.
-    서버 재시도는 정렬 없이 고정 자세를 이어 쓴다. H 켬, initial_perception_timeout 45 s. **실기 확인 전.**
+    서버 재시도는 정렬 없이 고정 자세를 이어 쓴다. H 켬, initial_perception_timeout 45 s.
+    2026-12-22 고침 (실기 H 12:39, 정렬 3 번이 매번 축 반대쪽 2~3 cm·±1.3° 로 끝나 905, 재시도는 60 초 시간 초과):
+    - 정렬 중 refineFromMarker 가 false 면 refineLiftPose 가 SimpleNonChargingDock(등록 자세, true)로 넘어가, 도킹 서버가 초기 인식을 바로 끝내고
+      graceful 제어기 명령을 정렬 명령과 같은 cmd_vel 에 같이 냈다. 이제 정렬 중(`markerAligning`)에는 false 다 (마커를 볼 때까지 초기 인식에 머문다).
+    - 등록 방향은 도킹 한 번 동안 처음 고정 프레임(odom)으로 옮긴 값을 쓴다 (`registered_yaw_fixed_`, 새 목표의 getStagingPose 가 지움).
+      정렬 주행마다 AMCL 이 map→odom 을 고쳐 축이 돌았다.
+    - 정렬이 실패해도 그때 평균을 고정하고(`lockMarkerAverage`), 재시도 getStagingPose 는 로봇이 입구 앞·등록 축 근처(옆 0.15 m·0.15 rad, 앞 끝이 입구 1.2 m 안)면
+      지금 자리를 staging 으로 준다 (`retryStagingHere`, 판단 `canRetryBeforeEntry`). Jazzy resetApproach 가 조금 앞의 staging 으로 후진하려 돌다 60 초를 넘겼다.
+    - H `pocket_align_accept_lateral` 0.03 (기본 0.02 는 M 여유). **고친 뒤 실기 확인 전.**
 - `marker_size` 도 선언만 한다(관제가 충전 도크와 같은 요청 모양으로 넣는다).
 - `lift_action_mode` 음수면 도착해도 CN 을 보내지 않는다 (리프트가 적재 장치가 아닌 MH 허리·리프트 없는 EDU·S·SM, 관제가 장치를 움직인다).
 

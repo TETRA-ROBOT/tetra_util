@@ -31,4 +31,12 @@ PocketPose pocketAlignTarget(const PocketPose & robot_in_pocket, const PocketAli
   return {std::min(align_x, robot_in_pocket.x) - params.back_off, 0.0, 0.0};
 }
 
+bool canRetryBeforeEntry(
+  const PocketPose & robot_in_pocket, double front, double margin, double max_back, double max_lateral, double max_yaw)
+{
+  const double front_x = robot_in_pocket.x + front * std::cos(robot_in_pocket.yaw);
+  return front_x < -margin && front_x >= -max_back && std::abs(robot_in_pocket.y) <= max_lateral &&
+         std::abs(angles::normalize_angle(robot_in_pocket.yaw)) <= max_yaw;
+}
+
 }  // namespace tetra_docking
