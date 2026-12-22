@@ -39,6 +39,9 @@ SearchStepCommand planSearchStep(double yaw, double origin_yaw, int step, double
  */
 std::optional<double> centeringVelocity(double tag_x, double tag_forward, double search_speed);
 
+// 계속 진입(lost_tag_continue)일 때 마지막 검출 도크 자세로 들어가는 최대 거리 (m). staging(0.7~1.4 m)보다 넉넉하다
+constexpr double kLostTagContinueMaxDistance = 2.0;
+
 // 접근 중 태그를 놓쳤을 때 할 일
 enum class LostTagAction
 {
@@ -56,11 +59,33 @@ enum class LostTagAction
  * @param reacquire_distance 이 거리 안에서 놓치면 다시 찾는다 (0 이면 끔)
  * @param reacquire_time 놓친 뒤 이 시간 안에 다시 보여야 한다 (s)
  * @param keep_last_pose 이번 도킹에서 확인한 도크 자세로 시간 제한 없이 계속 들어간다 (lost_tag_continue).
- *                       거리 제한은 그대로이고, 전체 시간은 도킹 서버 dock_approach_timeout 이 막는다
+ *                       reacquire_distance 대신 kLostTagContinueMaxDistance 안이면 들어가고,
+ *                       전체 시간은 도킹 서버 dock_approach_timeout 이 막는다
  */
 LostTagAction decideLostTag(
   double remaining, double since_detection, double blind_distance, double blind_timeout,
   double reacquire_distance, double reacquire_time, bool keep_last_pose = false);
+
+// 계속 진입 중 마커를 놓쳤을 때 (lost_tag_recover.cpp). 사용자 2026-12-22: 놓쳤다고 멈추지 말고, 서서 다시 보고 들어가고,
+// 그래도 안 보이면 천천히 접점 신호가 올 때까지 들어간다
+constexpr int kLostTagPausesPerDocking = 3;   // 한 도킹에서 서서 다시 보는 최대 횟수 (깜빡이는 마커에 자꾸 서지 않게)
+constexpr double kLostTagPauseSeconds = 1.5;  // 서서 다시 보는 시간 (s)
+constexpr double kLostTagCreepLead = 0.05;    // 천천히 들어갈 때 로봇 앞에 두는 제어 목표 거리 (m)
+
+/**
+ * 마커를 놓친 지금 서서 다시 볼 것인가 (ROS 없이 계산만 한다)
+ * @param pauses_done 이번 도킹에서 이미 선 횟수
+ * @param paused_this_loss 이번에 놓친 뒤 이미 서 봤는가 (다시 보일 때까지 한 번만)
+ * @param remaining 마지막 검출 도크 자세까지 (m)
+ * @param blind_distance 이 안은 마커가 너무 가까워 원래 안 보이는 구간이라 서지 않고 들어간다
+ */
+bool shouldPauseForLostTag(int pauses_done, bool paused_this_loss, double remaining, double blind_distance);
+
+/**
+ * 천천히 들어갈 제어 목표의 도크 축 깊이 (도크 자세 0). 로봇에서 도크 쪽으로 lead 만 앞에 두어
+ * graceful 제어기가 남은 거리에 비례해 느리게 몰게 하고, 도크 자세를 넘지 않는다 (그 너머는 push_until_contact)
+ */
+double creepTargetDepth(double robot_depth, double lead);
 
 // 재시도 때 staging 으로 되돌아가지 않고 제자리에서 다시 접근하는 범위.
 // 로봇이 staging 보다 도크에서 조금 멀면 staging 이 로봇 바로 뒤(도크 쪽)에 잡히는데, Jazzy 는 staging 복귀를 전진으로만 해

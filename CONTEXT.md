@@ -62,7 +62,15 @@
    lost_tag_reacquire_distance 안에서는 마지막 검출 도크 자세(odom) 쪽으로 계속 몰아 다시 찾고, lost_tag_reacquire_time 안에
    다시 안 보이면 멈춘다 (decideLostTag, src/refined_pose.cpp). lost_tag_continue(관제 관리자 설정 '마커를 놓쳐도 계속 진입', 기본 켬,
    도킹 목표 직전에 SetParameters)가 켜져 있으면 시간 제한(reacquire_time·blind_approach_timeout) 없이 이번 도킹에서 확인한 도크 자세(odom)로
-   계속 들어간다 (거리 제한·dock_approach_timeout·범퍼 멈춤은 그대로). 그래서 새 도킹의 getStagingPose 가 마지막 검출 자세를 지운다.
+   계속 들어간다 (dock_approach_timeout·범퍼 멈춤은 그대로). 그래서 새 도킹의 getStagingPose 가 마지막 검출 자세를 지운다.
+   2026-12-22 (src/lost_tag_recover.cpp, 사용자: 처음에 마커를 봤으면 충전기는 그 자리다. 빛이나 마커가 화면보다 커져 안 보일 수 있다):
+   계속 진입이면 놓칠 때마다 먼저 서서(0 속도, getRefinedPose 안에서 1.5 s, 한 도킹 3 번까지, blind 거리 안은 서지 않음) 태그 TF 를 다시 보고,
+   보이면 검출로 이어 들어간다. 그래도 안 보이면 마지막 도크 자세 축 위 로봇 5 cm 앞을 제어 목표로 줘 약 0.04 m/s 로 천천히 들어가고,
+   도크 자세 너머는 push_until_contact 가 접점까지 민다. reacquire_distance(0.8 m) 대신 2 m 안이면 들어간다 (kLostTagContinueMaxDistance).
+   접점이 붙었다 끊기면(contact_reseat, 기본 켬, src/contact_reseat.cpp) waitForCharge 의 isCharging 이 도킹 방향(dock_backwards 를 따름)으로
+   contact_reseat_speed(0.015 m/s)로 처음 접점 자리에서 contact_reseat_max(3 cm)까지 들어가고, 접점이 돌아오거나 도킹 방향 범퍼가 눌리면 선다.
+   실기 M 2026-12-17~22: 첫 접점 5 s 뒤 "Timed out waiting for charge" 가 되풀이됐다 (접점 정지가 접점 가장자리에 세운 것으로 봄). M wait_charge_timeout 8 s.
+   **두 동작 모두 실기에서 돌려 보지 않았다.**
    그래도 실패하면 docking_server max_retries(YAML 1, 관제 '도킹 재시도 횟수'가 충전 목표마다 0~5 로 넣음)로 staging 부터 다시
    push_until_contact(관제 '충전 신호가 올 때까지 밀어 넣기', 기본 켬, src/approach_options.cpp): 접근 중에는 자세가 도크 자세에 닿아도
    isDocked 를 거짓으로 둬 도킹 서버가 v_linear_min 으로 계속 민다. 접점·도크 자세를 push_until_contact_max(0.10 m) 넘게 지남·도크 축 옆 0.1 m 밖·

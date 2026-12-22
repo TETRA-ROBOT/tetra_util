@@ -91,6 +91,8 @@ geometry_msgs::msg::PoseStamped TetraChargingDock::getStagingPose(
     resetTagSearch();
     last_detected_dock_pose_ = geometry_msgs::msg::PoseStamped();
     push_logged_.store(false);
+    resetLostTagRecovery();
+    resetContactReseat();
     locked_yaw_valid_ = false;
     session_tag_id_.store(-1);
     line_tracker_.resetSession();

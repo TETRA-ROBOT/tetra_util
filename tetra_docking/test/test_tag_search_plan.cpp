@@ -247,16 +247,41 @@ TEST(DecideLostTag, KeepsTheOldBehaviourWhenReacquireIsOff)
   EXPECT_EQ(decideLostTag(0.20, 9.0, 0.25, 8.0, 1.0, 4.0), LostTagAction::kFail);
 }
 
-// 계속 진입(lost_tag_continue): 확인한 도크면 오래 가려져도 마지막 자세로 들어간다. 거리 제한은 그대로다
+// 계속 진입(lost_tag_continue): 확인한 도크면 오래 가려져도 마지막 자세로 들어간다
 TEST(DecideLostTag, KeepsGoingToTheConfirmedDockWithoutTimeLimit)
 {
   EXPECT_EQ(decideLostTag(0.53, 20.0, 0.25, 8.0, 1.0, 4.0, true), LostTagAction::kReacquire);
   EXPECT_EQ(decideLostTag(0.20, 20.0, 0.25, 8.0, 1.0, 4.0, true), LostTagAction::kBlind);
 }
 
+// 사용자 2026-12-22: 처음에 마커를 봤으면 충전기는 그 자리에 있다. reacquire_distance(0.8 m) 밖에서 놓쳐도 버리지 않는다
+TEST(DecideLostTag, KeepGoingIgnoresTheReacquireDistance)
+{
+  EXPECT_EQ(decideLostTag(1.4, 0.5, 0.25, 8.0, 1.0, 4.0, true), LostTagAction::kReacquire);
+  EXPECT_EQ(decideLostTag(1.4, 0.5, 0.25, 8.0, 0.0, 4.0, true), LostTagAction::kReacquire);
+}
+
 TEST(DecideLostTag, KeepGoingStillRefusesFarAway)
 {
-  EXPECT_EQ(decideLostTag(1.4, 0.5, 0.25, 8.0, 1.0, 4.0, true), LostTagAction::kFail);
+  EXPECT_EQ(decideLostTag(2.5, 0.5, 0.25, 8.0, 1.0, 4.0, true), LostTagAction::kFail);
+}
+
+// 놓친 마커: 한 번 서서 다시 보고, 도크 바로 앞(마커가 너무 가까운 구간)에서는 서지 않는다
+TEST(LostTagPause, PausesOncePerLossOutsideTheBlindZone)
+{
+  EXPECT_TRUE(tetra_docking::shouldPauseForLostTag(0, false, 0.6, 0.25));
+  EXPECT_FALSE(tetra_docking::shouldPauseForLostTag(0, true, 0.6, 0.25));
+  EXPECT_FALSE(tetra_docking::shouldPauseForLostTag(0, false, 0.2, 0.25));
+  EXPECT_FALSE(tetra_docking::shouldPauseForLostTag(tetra_docking::kLostTagPausesPerDocking, false, 0.6, 0.25));
+}
+
+TEST(LostTagCreep, TargetStaysJustAheadAndNeverPastTheDock)
+{
+  EXPECT_DOUBLE_EQ(tetra_docking::creepTargetDepth(-0.60, 0.05), -0.55);
+  EXPECT_DOUBLE_EQ(tetra_docking::creepTargetDepth(-0.03, 0.05), 0.0);
+  EXPECT_DOUBLE_EQ(tetra_docking::creepTargetDepth(0.02, 0.05), 0.0);
+  // 축 부호가 반대인 도크(뒤로 도킹)도 도크 쪽으로 당긴다
+  EXPECT_DOUBLE_EQ(tetra_docking::creepTargetDepth(0.60, 0.05), 0.55);
 }
 
 // 재시도 제자리 접근 (canRetryInPlace). M 실기 2026-11-19: staging 0.7 m 보다 0.1 m 멀리 서 있다가 첫 접근이 실패해,

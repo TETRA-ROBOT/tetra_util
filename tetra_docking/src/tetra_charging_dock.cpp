@@ -120,6 +120,7 @@ void TetraChargingDock::configure(
   // 범퍼 접촉 도킹은 bumper_guard 가 선언한 bumper_topic·bumper_mask 를 같이 쓴다 (그 뒤에 둔다)
   bumper_contact_.configure(node, name, tf, base_frame_id_);
   configureContactSettle(node, name);
+  configureContactReseat(node, name);
 
   RCLCPP_INFO(
     node_->get_logger(),
@@ -172,6 +173,7 @@ bool TetraChargingDock::isDocked()
 {
   if (current_docking_status_ >= contact_status_val_) {
     stopOnContact();
+    noteFirstContact();
     return true;
   }
   // 충전 신호가 없는 도크: 범퍼 눌림이 도착이다 (bumper_contact.cpp). 자세 판정은 쓰지 않는다
@@ -207,6 +209,10 @@ bool TetraChargingDock::isCharging()
   // 접점 뒤 범퍼가 눌려 있으면 풀릴 때까지 물러나고, 그동안은 충전으로 보지 않는다 (contact_settle.cpp)
   if (settleAfterContact()) {
     return false;
+  }
+  // 접점이 붙었다 끊겼으면 천천히 다시 앉힌다. 접점이 돌아오면 거기서 선다 (contact_reseat.cpp)
+  if (charge_requires_contact_) {
+    reseatAfterContactLoss();
   }
   if (current_docking_status_ >= contact_status_val_) {
     stopOnContact();

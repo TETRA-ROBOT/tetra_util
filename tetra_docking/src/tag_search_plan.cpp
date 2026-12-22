@@ -77,12 +77,31 @@ LostTagAction decideLostTag(
   if (blind_distance > 0.0 && remaining <= blind_distance) {
     return LostTagAction::kBlind;
   }
+  // 계속 진입은 reacquire_distance(M 0.8 m) 밖에서 놓쳐도 버리지 않는다: 처음에 마커를 봤다면 충전기는 그 자리에 있고,
+  // 빛 반사나 가까워져 마커가 화면보다 커진 것으로 안 보일 수 있다 (사용자 2026-12-22). 엉뚱하게 먼 자리만 거른다
+  if (keep_last_pose) {
+    return remaining <= kLostTagContinueMaxDistance ? LostTagAction::kReacquire : LostTagAction::kFail;
+  }
   // 비스듬히 접근하다 태그가 화면 옆으로 빠진 경우: 마지막 자세(odom)는 놓치기 직전의 실제 도크라 그쪽으로 몰면
   // 제어기가 방향을 틀어 태그가 다시 들어온다. 오래 못 찾으면 안 보이는 채로 멀리 가지 않게 멈춘다
   if (reacquire_distance > 0.0 && remaining <= reacquire_distance && since_detection <= reacquire_time) {
     return LostTagAction::kReacquire;
   }
   return LostTagAction::kFail;
+}
+
+bool shouldPauseForLostTag(int pauses_done, bool paused_this_loss, double remaining, double blind_distance)
+{
+  return !paused_this_loss && pauses_done < kLostTagPausesPerDocking && remaining > blind_distance;
+}
+
+double creepTargetDepth(double robot_depth, double lead)
+{
+  // 도크 축의 부호(앞으로·뒤로 도킹)와 상관없이 도크 자세 쪽으로 lead 만큼만 당긴다
+  if (std::abs(robot_depth) <= lead) {
+    return 0.0;
+  }
+  return robot_depth - std::copysign(lead, robot_depth);
 }
 
 bool canRetryInPlace(const ApproachLineOffset & offset, double staging_distance, double heading_limit)

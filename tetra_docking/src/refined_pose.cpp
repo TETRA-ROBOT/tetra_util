@@ -85,10 +85,7 @@ bool TetraChargingDock::refineFromTagDetection(geometry_msgs::msg::PoseStamped &
   const std::string tag_frame = dockTagFrame(id, pose);
   updateDetectionFromTagTf(tag_frame);
   // 기본 구현은 시간 초과면 경고만 찍고 false 를 돌려준다. 그 전에 최신 검출인지 직접 보고 근접 구간만 마저 간다
-  const bool fresh = detected_dock_pose_.header.frame_id.size() > 0 &&
-    node_->now() - rclcpp::Time(detected_dock_pose_.header.stamp) <=
-    rclcpp::Duration::from_seconds(external_detection_timeout_);
-  if (fresh) {
+  if (isTagDetectionFresh()) {
     // 보이긴 하지만 아직 멈춘 채로 확인하지 못했으면 (지나가며 스친 검출) 계속 찾는다
     if (centerOnTag()) {
       return false;
@@ -98,6 +95,10 @@ bool TetraChargingDock::refineFromTagDetection(geometry_msgs::msg::PoseStamped &
       return false;
     }
   } else {
+    // 계속 진입: 놓치면 먼저 서서 다시 본다. 다시 보이면 이번 도킹에서 확인한 태그라 확인 없이 검출로 들어간다 (lost_tag_recover.cpp)
+    if (pauseForLostTag(tag_frame)) {
+      return approachDetectedDock(pose, id);
+    }
     if (getBlindApproachPose(pose)) {
       shapeFinalApproach(pose);
       return true;
@@ -128,11 +129,13 @@ bool TetraChargingDock::approachDetectedDock(geometry_msgs::msg::PoseStamped & p
 }
 
 // 태그를 놓친 뒤 마지막 검출 도크 자세(odom)로 계속 갈지 판단한다 (decideLostTag).
-// 가까우면 마저 들어가고(blind), 조금 멀면 그쪽으로 몰아 태그를 다시 찾고(reacquire), 아니면 거부해 검출 실패로 멈춘다
+// 가까우면 마저 들어가고(blind), 조금 멀면 그쪽으로 몰아 태그를 다시 찾고(reacquire), 아니면 거부해 검출 실패로 멈춘다.
+// 계속 진입(lost_tag_continue)이면 reacquire_distance 와 시간 제한 없이 천천히 들어간다
 bool TetraChargingDock::getBlindApproachPose(geometry_msgs::msg::PoseStamped & pose)
 {
+  const bool keep_going = lost_tag_continue_.load();
   if (last_detected_dock_pose_.header.frame_id.empty() ||
-    (blind_approach_distance_ <= 0.0 && lost_tag_reacquire_distance_ <= 0.0))
+    (!keep_going && blind_approach_distance_ <= 0.0 && lost_tag_reacquire_distance_ <= 0.0))
   {
     return false;
   }
@@ -150,7 +153,7 @@ bool TetraChargingDock::getBlindApproachPose(geometry_msgs::msg::PoseStamped & p
   const double since_detection = (node_->now() - last_detection_time_).seconds();
   switch (decideLostTag(
       remaining, since_detection, blind_approach_distance_, blind_approach_timeout_,
-      lost_tag_reacquire_distance_, lost_tag_reacquire_time_, lost_tag_continue_.load()))
+      lost_tag_reacquire_distance_, lost_tag_reacquire_time_, keep_going))
   {
     case LostTagAction::kBlind:
       RCLCPP_INFO_THROTTLE(
@@ -160,8 +163,8 @@ bool TetraChargingDock::getBlindApproachPose(geometry_msgs::msg::PoseStamped & p
     case LostTagAction::kReacquire:
       RCLCPP_INFO_THROTTLE(
         node_->get_logger(), *node_->get_clock(), 1000,
-        "Dock tag lost %.2f m before the dock, driving on toward its last position to find it again (%.1f s%s)",
-        remaining, since_detection, lost_tag_continue_.load() ? ", no time limit" : "");
+        "Dock tag lost %.2f m before the dock, driving on toward its last position%s (%.1f s)",
+        remaining, keep_going ? " slowly until charging contact" : " to find it again", since_detection);
       break;
     case LostTagAction::kFail:
     default:
@@ -171,7 +174,12 @@ bool TetraChargingDock::getBlindApproachPose(geometry_msgs::msg::PoseStamped & p
         remaining, blind_approach_distance_, lost_tag_reacquire_distance_, lost_tag_reacquire_time_);
       return false;
   }
-  pose = last_detected_dock_pose_;
+  // 계속 진입은 안 보이는 동안 천천히 간다 (lost_tag_recover.cpp). 예전처럼 마지막 자세를 목표로 주면 멀리서 제 속도로 달렸다
+  if (keep_going) {
+    creepTowardLastDock(pose);
+  } else {
+    pose = last_detected_dock_pose_;
+  }
   return true;
 }
 

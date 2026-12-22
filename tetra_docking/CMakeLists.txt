@@ -81,6 +81,8 @@ add_library(tetra_docking_plugins SHARED
   src/bumper_contact_tracker.cpp
   src/contact_settle.cpp
   src/contact_settle_plan.cpp
+  src/contact_reseat.cpp
+  src/lost_tag_recover.cpp
   src/lift_bumper.cpp
   src/lift_pocket_align.cpp
   src/pocket_align_plan.cpp

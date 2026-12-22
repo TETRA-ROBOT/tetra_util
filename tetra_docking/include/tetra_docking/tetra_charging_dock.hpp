@@ -220,6 +220,33 @@ protected:
   // 물러나는 동안 접점 콜백(contact_stop.cpp)이 0 을 내 명령을 덮지 않게 한다
   std::atomic<bool> settle_active_{false};
 
+  // 접점이 붙었다 끊기면 천천히 다시 앉히기 (contact_reseat.cpp)
+  void configureContactReseat(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name);
+  void resetContactReseat();
+  void noteFirstContact();
+  void reseatAfterContactLoss();
+  void stopReseat(const char * why);
+  bool contact_reseat_{true};
+  double reseat_speed_{0.015};
+  double reseat_max_{0.03};
+  double reseat_sign_{1.0};
+  int64_t reseat_refine_ns_{0};
+  int64_t reseat_last_step_ns_{0};
+  double reseat_x0_{0.0};
+  double reseat_y0_{0.0};
+  double reseat_yaw0_{0.0};
+  bool reseat_moving_{false};
+  bool reseat_logged_{false};
+
+  // 계속 진입 중 마커를 놓쳤을 때 서서 다시 보기·천천히 들어가기 (lost_tag_recover.cpp). 도킹 액션 스레드에서만 쓴다
+  bool isTagDetectionFresh() const;
+  bool lastDockAxisOffset(double & depth, double & lateral);
+  void resetLostTagRecovery();
+  bool pauseForLostTag(const std::string & tag_frame);
+  void creepTowardLastDock(geometry_msgs::msg::PoseStamped & pose);
+  int lost_tag_pauses_{0};
+  int64_t lost_tag_paused_for_ns_{-1};
+
   // 범퍼 정지 (bumper_guard.cpp)
   void configureBumperGuard(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name);
   void bumperCallback(const std_msgs::msg::Int32::SharedPtr msg);
