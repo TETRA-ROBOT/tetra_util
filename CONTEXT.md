@@ -170,7 +170,14 @@
       정렬 주행마다 AMCL 이 map→odom 을 고쳐 축이 돌았다.
     - 정렬이 실패해도 그때 평균을 고정하고(`lockMarkerAverage`), 재시도 getStagingPose 는 로봇이 입구 앞·등록 축 근처(옆 0.15 m·0.15 rad, 앞 끝이 입구 1.2 m 안)면
       지금 자리를 staging 으로 준다 (`retryStagingHere`, 판단 `canRetryBeforeEntry`). Jazzy resetApproach 가 조금 앞의 staging 으로 후진하려 돌다 60 초를 넘겼다.
-    - H `pocket_align_accept_lateral` 0.03 (기본 0.02 는 M 여유). **고친 뒤 실기 확인 전.**
+    - H `pocket_align_accept_lateral` 0.03 (기본 0.02 는 M 여유).
+    2026-12-22 12:55 다시 실패 (정렬 2 번째 주행이 23 초 동안 안 끝나 정렬 시간 초과):
+    - **카메라 영점**: RealSense 컬러 영상은 로봇 가운데에서 옆으로 치우쳐 있어, 마커 도킹은 충전 도크처럼 관리자 '도킹 영점'만큼 옮겨 들어가야 한다
+      (사용자가 여러 번 짚음. 이 로봇 영점 y +40 mm). 작업대 도크에는 영점이 없었다: 이제 `dock_offset_y`·`_yaw` 를 선언하고 마커 도크 자세에 더한다
+      (`src/lift_marker_offset.cpp`, applyExternalDetection 안. x 는 쓰지 않음: 깊이는 범퍼·포트가 정함, 라이다 방식은 적용 안 함). 관제가 충전 도크와 같은 값을 그 작업대 도크·서버에 넣는다.
+    - 정렬 주행이 `pocket_align_stall_time`(2 s) 넘게 3 mm·0.3° 도 못 나아가면 서서 다시 잰다 (`alignProgressed`). 주행 중 2 초마다 남은 거리·각·명령을,
+      서서 검출을 3 초 넘게 기다리면 몇 장 받았는지를 로그로 남긴다. H 주행 허용 `pocket_align_xy_tolerance` 0.012·`_yaw_tolerance` 0.02 (기본 0.008·0.012 는 무거운 H 가
+      최소 회전 0.05 rad/s 에 돌지 않아 못 맞춘 것으로 봄). **실기 확인 전.**
 - `marker_size` 도 선언만 한다(관제가 충전 도크와 같은 요청 모양으로 넣는다).
 - `lift_action_mode` 음수면 도착해도 CN 을 보내지 않는다 (리프트가 적재 장치가 아닌 MH 허리·리프트 없는 EDU·S·SM, 관제가 장치를 움직인다).
 

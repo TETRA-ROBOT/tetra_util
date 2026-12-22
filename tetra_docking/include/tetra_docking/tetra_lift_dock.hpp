@@ -81,6 +81,13 @@ protected:
   bool markerAligning() const;
   void lockMarkerAverage(const geometry_msgs::msg::PoseStamped & detected, const rclcpp::Time & now);
   bool retryStagingHere(const geometry_msgs::msg::Pose & dock, const std::string & frame, geometry_msgs::msg::PoseStamped & out);
+  // 도킹 영점 (src/lift_marker_offset.cpp): 관제 관리자 설정 '도킹 영점'을 충전 도크처럼 마커 도크 자세에 더한다 (옆·방향)
+  void configureMarkerOffset(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name);
+  rcl_interfaces::msg::SetParametersResult onMarkerOffsetParameters(const std::vector<rclcpp::Parameter> & params);
+  PocketPose applyMarkerOffset(const PocketPose & dock) const;
+  std::atomic<double> marker_offset_y_{0.0};
+  std::atomic<double> marker_offset_yaw_{0.0};
+  rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr marker_offset_handle_;
   bool marker_align_enabled_{false};
   bool marker_registered_yaw_{false};
   double marker_registered_yaw_max_diff_{0.35};
@@ -207,6 +214,11 @@ protected:
     rclcpp::Time started{0, 0, RCL_ROS_TIME};
     rclcpp::Time settle_started{0, 0, RCL_ROS_TIME};
     rclcpp::Time commanded{0, 0, RCL_ROS_TIME};
+    // 주행이 나아가지 않으면 stall_time 뒤 서서 다시 잰다 (pocket_align_plan.hpp alignProgressed)
+    double stall_time{2.0};
+    PocketPose progress_pose;
+    rclcpp::Time progress_at{0, 0, RCL_ROS_TIME};
+    rclcpp::Time drive_logged{0, 0, RCL_ROS_TIME};
   };
   void configurePocketAlign(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name);
   void resetPocketAlign(bool enabled);

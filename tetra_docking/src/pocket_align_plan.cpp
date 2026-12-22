@@ -31,6 +31,12 @@ PocketPose pocketAlignTarget(const PocketPose & robot_in_pocket, const PocketAli
   return {std::min(align_x, robot_in_pocket.x) - params.back_off, 0.0, 0.0};
 }
 
+bool alignProgressed(const PocketPose & from, const PocketPose & now, double min_move, double min_turn)
+{
+  return std::hypot(now.x - from.x, now.y - from.y) > min_move ||
+         std::abs(angles::shortest_angular_distance(from.yaw, now.yaw)) > min_turn;
+}
+
 bool canRetryBeforeEntry(
   const PocketPose & robot_in_pocket, double front, double margin, double max_back, double max_lateral, double max_yaw)
 {

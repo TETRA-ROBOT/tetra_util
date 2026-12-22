@@ -78,6 +78,7 @@ add_library(tetra_docking_plugins SHARED
   src/lift_detection.cpp
   src/lift_marker_guide.cpp
   src/lift_marker_align.cpp
+  src/lift_marker_offset.cpp
   src/bumper_contact.cpp
   src/bumper_contact_tracker.cpp
   src/contact_settle.cpp

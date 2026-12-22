@@ -243,8 +243,8 @@ void TetraLiftDock::applyExternalDetection(geometry_msgs::msg::PoseStamped & pos
         angles::to_degrees(diff), angles::to_degrees(marker_registered_yaw_max_diff_));
     }
   }
-  const PocketPose dock = dockFromMarker(
-    pose.pose.position.x, pose.pose.position.y, yaw, external_detection_translation_x_, external_detection_translation_y_);
+  const PocketPose dock = applyMarkerOffset(dockFromMarker(
+    pose.pose.position.x, pose.pose.position.y, yaw, external_detection_translation_x_, external_detection_translation_y_));
   tf2::Quaternion flat;
   flat.setRPY(0.0, 0.0, dock.yaw);
   pose.pose.orientation = tf2::toMsg(flat);

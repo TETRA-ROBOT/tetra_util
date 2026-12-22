@@ -105,3 +105,11 @@ TEST(PocketAlignPlan, RetriesInPlaceOnlyBeforeTheEntranceNearTheAxis)
   // 너무 멀면 staging 으로 간다
   EXPECT_FALSE(retry({-2.0, 0.0, 0.0}));
 }
+
+TEST(PocketAlignPlan, ProgressNeedsARealMoveOrTurn)
+{
+  const PocketPose from{-0.9, 0.01, 0.010};
+  EXPECT_FALSE(tetra_docking::alignProgressed(from, {-0.899, 0.01, 0.012}, 0.003, 0.005));
+  EXPECT_TRUE(tetra_docking::alignProgressed(from, {-0.895, 0.01, 0.010}, 0.003, 0.005));
+  EXPECT_TRUE(tetra_docking::alignProgressed(from, {-0.9, 0.01, 0.020}, 0.003, 0.005));
+}

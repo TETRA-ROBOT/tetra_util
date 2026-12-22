@@ -46,6 +46,12 @@ PocketPose pocketAlignTarget(const PocketPose & robot_in_pocket, const PocketAli
  * 실기 H 2026-12-22 12:41: 정렬 실패 뒤 로봇은 staging 보다 8 cm 뒤에 있었고, Jazzy 는 후진 제어로 앞쪽 staging 에 가려다
  * 돌기만 하다 60 초(Timed out resetting dock approach)를 넘겼다
  */
+/**
+ * 정렬 주행이 나아가고 있는지: 마지막으로 나아간 자세에서 min_move(m) 또는 min_turn(rad) 넘게 움직였는가.
+ * 무거운 H 는 아주 작은 회전 명령(최소 0.05 rad/s)에 돌지 않고 서 있어, 0.7 도 허용을 못 맞춘 채 정렬 시간(35 s)이 다 갔다 (실기 2026-12-22 12:55)
+ */
+bool alignProgressed(const PocketPose & from, const PocketPose & now, double min_move, double min_turn);
+
 bool canRetryBeforeEntry(
   const PocketPose & robot_in_pocket, double front, double margin, double max_back, double max_lateral, double max_yaw);
 

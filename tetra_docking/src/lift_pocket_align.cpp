@@ -62,6 +62,7 @@ void TetraLiftDock::configurePocketAlign(const rclcpp_lifecycle::LifecycleNode::
   a.settle_detections = declareAndGet<int>(node, name + ".pocket_align_settle_detections", 5);
   a.max_attempts = declareAndGet<int>(node, name + ".pocket_align_max_attempts", 3);
   a.timeout = declareAndGet<double>(node, name + ".pocket_align_timeout", 35.0);
+  a.stall_time = declareAndGet<double>(node, name + ".pocket_align_stall_time", 2.0);
   // 카메라 마커 방식도 같은 정렬을 쓴다 (src/lift_marker_align.cpp). 둘 중 하나라도 켜면 충돌 검사를 만든다
   marker_align_enabled_ = declareAndGet<bool>(node, name + ".marker_align", false);
   marker_registered_yaw_ = declareAndGet<bool>(node, name + ".marker_use_registered_yaw", false);
@@ -151,6 +152,11 @@ bool TetraLiftDock::settleAndPlanAlign(const PocketPose & robot_in_pocket, const
   auto & a = pocket_align_;
   publishAlignCommand(0.0, 0.0, now);
   if ((now - a.settle_started).seconds() < a.settle_time || pocket_detections_ - a.detections_at_settle < a.settle_detections) {
+    if ((now - a.settle_started).seconds() > 3.0) {
+      RCLCPP_WARN_THROTTLE(
+        node_->get_logger(), *node_->get_clock(), 2000, "Pocket: standing for detections (%d of %d new in %.1f s)",
+        pocket_detections_ - a.detections_at_settle, a.settle_detections, (now - a.settle_started).seconds());
+    }
     return true;
   }
   if (pocketAligned(robot_in_pocket, a.params)) {
@@ -168,6 +174,8 @@ bool TetraLiftDock::settleAndPlanAlign(const PocketPose & robot_in_pocket, const
   a.reverse = shouldReverseToTarget(toPose2d(robot_in_pocket), toPose2d(a.target_in_pocket), a.limits.xy_tolerance);
   a.phase = DirectStagingPhase::kTurnToPath;
   a.stage = PocketAlignStage::kDriving;
+  a.progress_pose = composePose(pocket_in_fixed_, robot_in_pocket);
+  a.progress_at = now;
   ++a.attempts;
   RCLCPP_INFO(
     node_->get_logger(), "Pocket: robot %.3f m off the axis, %.2f deg, %.3f m before the entrance; driving %s to the axis at %.3f m (try %d/%d)",
@@ -193,6 +201,28 @@ bool TetraLiftDock::driveAlign(const PocketPose & robot_in_fixed, const rclcpp::
     publishAlignCommand(0.0, 0.0, now);
     RCLCPP_WARN_THROTTLE(node_->get_logger(), *node_->get_clock(), 2000, "Pocket: path to the alignment pose is blocked, waiting");
     return true;
+  }
+  if (alignProgressed(a.progress_pose, robot_in_fixed, 0.003, 0.005)) {
+    a.progress_pose = robot_in_fixed;
+    a.progress_at = now;
+  } else if ((now - a.progress_at).seconds() > a.stall_time) {
+    // 무거운 H 는 아주 작은 명령에 서 있는다. 여기서 버티면 정렬 시간을 다 쓴다: 서서 다시 재 허용 안이면 들어간다
+    RCLCPP_WARN(
+      node_->get_logger(), "Pocket: alignment drive made no progress for %.1f s (phase %d, %.3f m and %.1f deg to go); measuring again",
+      a.stall_time, static_cast<int>(command.next_phase), std::hypot(target.x - robot.x, target.y - robot.y),
+      angles::to_degrees(angles::shortest_angular_distance(robot.yaw, target.yaw)));
+    publishAlignCommand(0.0, 0.0, now);
+    a.stage = PocketAlignStage::kSettling;
+    a.settle_started = now;
+    a.detections_at_settle = pocket_detections_;
+    return true;
+  }
+  if ((now - a.drive_logged).seconds() > 2.0) {
+    a.drive_logged = now;
+    RCLCPP_INFO(
+      node_->get_logger(), "Pocket: aligning (phase %d) %.3f m and %.1f deg to go, cmd %.3f m/s %.3f rad/s",
+      static_cast<int>(command.next_phase), std::hypot(target.x - robot.x, target.y - robot.y),
+      angles::to_degrees(angles::shortest_angular_distance(robot.yaw, target.yaw)), command.linear, command.angular);
   }
   a.phase = command.next_phase;
   // 주기가 늦어도 한 번에 크게 오르지 않게 0.1 s 로 자른다 (direct_staging.cpp 와 같음)
