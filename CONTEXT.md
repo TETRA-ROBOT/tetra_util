@@ -195,6 +195,10 @@
     `marker_registered_yaw_max_diff` 를 넘었다고 external_detection 이동량(-0.62 m)을 마커 방향으로 더해, 도크 자세가 약 4.6 cm 얕아졌다(좌우·방향은 snapToPocketAxis 가 고쳤지만 깊이는 아님)
     → 범퍼가 눌리기 전에 '도크 자세 5 cm 지나도 안 눌림'(1908). 이제 벽·다리로 축을 잰 뒤(`wall_yaw_locked_ || pocket_center_locked_`)에는 차이와 상관없이 축 방향으로 더한다
     (applyExternalDetection `measured_axis`). 이어진 서버 재시도는 정렬 없이 staging 에서 비스듬히 들어가 왼쪽 다리에 닿았다(비상정지) → 관제가 작업대 목표의 max_retries 를 0 으로 넣는다 (dock-retry.ts).
+    2026-12-22 15:49 도킹 성공(범퍼 눌림 때 축에서 0.5 cm)이지만 삐딱하게 섬: graceful 제어기가 그 옆 오차를 범퍼 바로 앞에서 몇 도 꺾음으로 바꿨다
+    (충전 도크가 approach_shaping.cpp 로 막던 것과 같은 현상, 작업대 도크에는 없었다). **마커 마지막 구간 heading 우선**(`marker_heading_priority_near/far`, H 0.15/0.40,
+    `src/lift_bumper.cpp` shapeMarkerFinalApproach, 순수 `include/tetra_docking/heading_priority.hpp`·`test/test_heading_priority.cpp`): 고정한 마커 도크 자세로 들어갈 때
+    far 부터 목표를 로봇의 옆 위치로 옮겨 near 안에서는 도크 방향만 맞추며 곧게 들어간다. 범퍼 접촉 판단 기준은 옮기기 전 자세다. **실기 확인 전.**
 - `marker_size` 도 선언만 한다(관제가 충전 도크와 같은 요청 모양으로 넣는다).
 - `lift_action_mode` 음수면 도착해도 CN 을 보내지 않는다 (리프트가 적재 장치가 아닌 MH 허리·리프트 없는 EDU·S·SM, 관제가 장치를 움직인다).
 

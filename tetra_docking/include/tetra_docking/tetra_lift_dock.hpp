@@ -115,6 +115,11 @@ protected:
   rclcpp::Time marker_average_settle_{0, 0, RCL_ROS_TIME};
   rclcpp::Time last_marker_stamp_{0, 0, RCL_ROS_TIME};
   bool marker_locked_{false};
+  // 마커 마지막 구간 heading 우선 (src/lift_bumper.cpp, heading_priority.hpp)
+  void configureMarkerHeadingPriority(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name);
+  void shapeMarkerFinalApproach(geometry_msgs::msg::PoseStamped & pose);
+  double marker_heading_priority_near_{0.0};
+  double marker_heading_priority_far_{0.0};
   bool marker_retry_{false};
   // 마커 마지막 구간 (src/lift_marker_guide.cpp, 판단 marker_guide.hpp): 가까운 마커는 믿지 않고 전에 본 도크 자세로,
   // 다리·벽 사이에서는 라이다 양옆 여유로 가운데를 맞춘다

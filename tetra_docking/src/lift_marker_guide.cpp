@@ -41,6 +41,7 @@ void TetraLiftDock::configureMarkerGuide(const rclcpp_lifecycle::LifecycleNode::
     marker_guide_.center = false;
   }
   configureMarkerWall(node, name);
+  configureMarkerHeadingPriority(node, name);
 }
 
 bool TetraLiftDock::scanNeeded(DetectionSource source) const
