@@ -24,6 +24,7 @@
 #include "tetra_docking/direct_staging_plan.hpp"
 #include "tetra_docking/pocket_align_plan.hpp"
 #include "tetra_docking/marker_guide.hpp"
+#include "tetra_docking/marker_dock_average.hpp"
 #include "nav2_costmap_2d/costmap_topic_collision_checker.hpp"
 
 #include <array>
@@ -69,7 +70,23 @@ protected:
   void setDetectionSource(DetectionSource source);
   DetectionSource detectionSource() const { return detection_source_.load(); }
   bool refineFromMarker(geometry_msgs::msg::PoseStamped & pose, const std::string & id);
-  bool lookupMarkerDock(geometry_msgs::msg::PoseStamped & pose, const std::string & id, double & marker_distance);
+  bool lookupMarkerDock(
+    geometry_msgs::msg::PoseStamped & pose, const std::string & id, double & marker_distance, rclcpp::Time & marker_stamp);
+  // 마커 입구 앞 정렬 (src/lift_marker_align.cpp, 계산 marker_dock_average.hpp): 서서 모은 마커 위치 평균 + 등록 방향으로
+  // 축을 정하고 lidar 포트와 같은 입구 앞 정렬(alignBeforeEntry)로 곧게 선 뒤 그 도크 자세를 고정해 들어간다
+  bool registeredYawIn(const std::string & frame, double & yaw);
+  bool alignToMarker(
+    const geometry_msgs::msg::PoseStamped & detected, bool seen, bool fresh, double marker_distance, const rclcpp::Time & now);
+  void resetMarkerAlign(bool retry);
+  bool marker_align_enabled_{false};
+  bool marker_registered_yaw_{false};
+  double marker_registered_yaw_max_diff_{0.35};
+  geometry_msgs::msg::PoseStamped registered_dock_;
+  MarkerDockAverage marker_average_;
+  rclcpp::Time marker_average_settle_{0, 0, RCL_ROS_TIME};
+  rclcpp::Time last_marker_stamp_{0, 0, RCL_ROS_TIME};
+  bool marker_locked_{false};
+  bool marker_retry_{false};
   // 마커 마지막 구간 (src/lift_marker_guide.cpp, 판단 marker_guide.hpp): 가까운 마커는 믿지 않고 전에 본 도크 자세로,
   // 다리·벽 사이에서는 라이다 양옆 여유로 가운데를 맞춘다
   void configureMarkerGuide(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name);
@@ -84,7 +101,7 @@ protected:
   std::optional<double> marker_shift_;
   rclcpp::Time last_marker_refine_{0, 0, RCL_ROS_TIME};
   bool refineFromLine(geometry_msgs::msg::PoseStamped & pose);
-  void applyExternalDetection(geometry_msgs::msg::PoseStamped & pose) const;
+  void applyExternalDetection(geometry_msgs::msg::PoseStamped & pose, std::optional<double> yaw_override = std::nullopt) const;
   bool tag_tf_as_detection_{false};
   bool isDockedAtLine();
   std::atomic<DetectionSource> detection_source_{DetectionSource::kTag};
@@ -177,7 +194,7 @@ protected:
     rclcpp::Time commanded{0, 0, RCL_ROS_TIME};
   };
   void configurePocketAlign(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name);
-  void resetPocketAlign();
+  void resetPocketAlign(bool enabled);
   bool alignBeforeEntry(const PocketPose & robot_in_fixed, const rclcpp::Time & now);
   bool settleAndPlanAlign(const PocketPose & robot_in_pocket, const rclcpp::Time & now);
   bool driveAlign(const PocketPose & robot_in_fixed, const rclcpp::Time & now);

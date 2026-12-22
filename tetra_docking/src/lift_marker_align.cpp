@@ -1,0 +1,116 @@
+// 작업대 카메라 마커 도킹의 입구 앞 정렬 (TetraLiftDock, detection_source: tag | aruco | ar_track_alvar, marker_align: true)
+//
+// 실기 H 2026-12-22 (작업대 4, 20 cm AR 마커, 다리 사이 1.00 m, 로봇 0.868 m → 양옆 6.6 cm):
+// 2 m 에서 본 마커 방향이 한 장마다 7~9 도 흔들려 도크 축이 접근 지점에서 옆 13~37 cm 로 옮겨 다녔고,
+// graceful 제어기가 1.3 m 안에서 그만큼을 맞추려 28 도까지 꺾어 다리 끝에 부딪쳤다 (범퍼 0.72 m 앞, 재시도는 충돌).
+// 그래서 lidar 포트 정렬(lift_pocket_align.cpp)과 같은 순서로 몬다:
+//   1. 초기 인식 동안 서서 새 마커 검출을 모아 도크 자세를 평균한다 (marker_dock_average.hpp). marker_use_registered_yaw 면
+//      방향은 등록 작업대 방향이고 마커에서는 위치만 쓴다 (applyExternalDetection).
+//   2. 평균 도크 자세에서 insert_depth 앞을 입구로 보고 alignBeforeEntry 로 축 위 입구 앞 자리에 곧게 선다 (회전 → 직진 → 회전, costmap 검사).
+//   3. 다시 서서 모아 축에서 허용 안이면 정렬 끝. 그 마지막 평균 도크 자세를 고정하고 들어간다 (가까운 마커는 어차피 믿지 않는다).
+// 서버 재시도는 초기 인식이 없어 정렬하지 않고, 고정한 도크 자세가 있으면 그대로 쓴다.
+// 입구는 등록·마커 어느 쪽에서도 정확히 모르므로 pocket_insert_depth 로 잡는다 (H: 실제 입구보다 약 0.12 m 바깥, 더 멀리서 선다).
+#include "tetra_docking/tetra_lift_dock.hpp"
+
+#include "angles/angles.h"
+
+namespace tetra_docking
+{
+
+// 새 도킹 목표면 평균·고정을 지운다. 서버 재시도면 고정한 도크 자세를 이어 쓴다 (정렬은 초기 인식이 없어 하지 않는다)
+void TetraLiftDock::resetMarkerAlign(bool retry)
+{
+  if (!retry) {
+    resetMarkerGuide();
+    marker_locked_ = false;
+  } else {
+    marker_shift_.reset();
+  }
+  marker_average_.reset();
+  marker_average_settle_ = rclcpp::Time(0, 0, RCL_ROS_TIME);
+  resetPocketAlign(marker_align_enabled_);
+}
+
+// getStagingPose 가 받아 둔 등록 작업대 자세의 방향을 frame(도킹 서버 고정 프레임, 보통 odom)에서 구한다
+bool TetraLiftDock::registeredYawIn(const std::string & frame, double & yaw)
+{
+  if (registered_dock_.header.frame_id.empty()) {
+    return false;
+  }
+  try {
+    const auto registered = tf2_buffer_->transform(registered_dock_, frame, tf2::durationFromSec(0.1));
+    yaw = tf2::getYaw(registered.pose.orientation);
+    return true;
+  } catch (const tf2::TransformException & ex) {
+    RCLCPP_WARN_THROTTLE(
+      node_->get_logger(), *node_->get_clock(), 2000, "Lift dock: registered workstation pose to %s failed: %s",
+      frame.c_str(), ex.what());
+    return false;
+  }
+}
+
+// true 면 아직 정렬하는 중이라 이번 주기는 도크 자세를 내지 않는다 (서버는 초기 인식에 머문다)
+bool TetraLiftDock::alignToMarker(
+  const geometry_msgs::msg::PoseStamped & detected, bool seen, bool fresh, double marker_distance, const rclcpp::Time & now)
+{
+  auto & a = pocket_align_;
+  if (!marker_align_enabled_ || a.stage == PocketAlignStage::kDone) {
+    return false;
+  }
+  const bool trusted = markerTrusted(marker_distance, marker_guide_);
+  if (fresh && trusted && a.stage != PocketAlignStage::kDriving) {
+    // 정렬 코드가 멈춰 설 때마다(settle_started) 새로 모은다: 움직이며 본 검출은 섞지 않는다
+    if (a.stage == PocketAlignStage::kSettling && a.settle_started != marker_average_settle_) {
+      marker_average_.reset();
+      marker_average_settle_ = a.settle_started;
+    }
+    marker_average_.add({detected.pose.position.x, detected.pose.position.y, tf2::getYaw(detected.pose.orientation)});
+    ++pocket_detections_;
+  }
+  if (marker_average_.count() == 0) {
+    if (seen && !trusted) {
+      RCLCPP_INFO(
+        node_->get_logger(), "Lift dock: marker %.2f m away is too close to line up from; entering without aligning", marker_distance);
+      a.stage = PocketAlignStage::kDone;
+      return false;
+    }
+    return true;
+  }
+  if (a.stage != PocketAlignStage::kDriving) {
+    pocket_in_fixed_ = composePose(marker_average_.mean(), PocketPose{-insert_depth_, 0.0, 0.0});
+  }
+  PocketPose robot;
+  if (!lookupPose2d(detected.header.frame_id, base_frame_id_, robot)) {
+    return true;
+  }
+  const bool settling_before = a.stage == PocketAlignStage::kSettling;
+  if (alignBeforeEntry(robot, now)) {
+    if (settling_before && a.stage == PocketAlignStage::kDriving) {
+      RCLCPP_INFO(
+        node_->get_logger(), "Lift dock: %zu marker detections, dock spread %.3f m / %.1f deg",
+        marker_average_.count(), marker_average_.positionSpread(), angles::to_degrees(marker_average_.yawSpread()));
+    }
+    return true;
+  }
+  // 정렬이 끝났다 (또는 이미 입구라 건너뛰었다). 멈춰서 충분히 모았으면 그 평균을 이번 도킹의 도크 자세로 고정한다
+  if (marker_average_.count() >= static_cast<std::size_t>(std::max(1, a.settle_detections))) {
+    const PocketPose dock = marker_average_.mean();
+    marker_dock_ = detected;
+    marker_dock_.header.stamp = now;
+    marker_dock_.pose.position.x = dock.x;
+    marker_dock_.pose.position.y = dock.y;
+    marker_dock_.pose.position.z = 0.0;
+    tf2::Quaternion q;
+    q.setRPY(0.0, 0.0, dock.yaw);
+    marker_dock_.pose.orientation = tf2::toMsg(q);
+    marker_dock_valid_ = true;
+    marker_locked_ = true;
+    RCLCPP_INFO(
+      node_->get_logger(), "Lift dock: locked the dock pose (%.3f, %.3f) %.1f deg from %zu marker detections (spread %.3f m / %.1f deg)",
+      dock.x, dock.y, angles::to_degrees(dock.yaw), marker_average_.count(), marker_average_.positionSpread(),
+      angles::to_degrees(marker_average_.yawSpread()));
+  }
+  return false;
+}
+
+}  // namespace tetra_docking

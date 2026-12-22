@@ -126,7 +126,7 @@ bool TetraLiftDock::refineFromPocket(geometry_msgs::msg::PoseStamped & pose)
   const rclcpp::Time now = node_->now();
   if (last_pocket_refine_.nanoseconds() == 0 || (now - last_pocket_refine_).seconds() > kNewSessionGap) {
     pocket_valid_ = false;
-    resetPocketAlign();
+    resetPocketAlign(pocket_align_.enabled);
   }
   last_pocket_refine_ = now;
 

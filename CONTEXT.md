@@ -156,6 +156,13 @@
     일부만 보인 채 틀어진 자세가 나온다. `marker_trust_distance`(0 = 끔) 안이면 새 검출을 버리고 이번 도킹에서 전에 믿은 도크 자세(도킹 서버 프레임)로 간다(안 보여도 같다).
     `marker_center` 면 `pocket_scan_topic` 을 마커 방식에서도 구독해, 도크 자세 앞 `marker_center_distance` 안·로봇이 `marker_center_max_yaw` 안으로 나란할 때 양옆 여유(외곽에서 `marker_center_side_reach` 안의 점)가
     같아지게 도크 자세를 옆으로 옮긴다(최대 `marker_center_max_shift`, 평활 `marker_center_filter_coef`, 못 재면 지난 값). 방향은 마커 그대로. H 만 켬(0.9 m, 실기 확인 전).
+    1 초마다 INFO 로 믿은 마커의 도크 자세와, 가운데 맞추기 동안 로봇의 도크 앞 거리·옆·각·양옆 여유·옮긴 양을 남긴다("Lift dock guide:").
+  - **마커 입구 앞 정렬**(2026-12-22, `marker_align`·`marker_use_registered_yaw`, `src/lift_marker_align.cpp`, 계산 `include/tetra_docking/marker_dock_average.hpp`·`test/test_marker_dock_average.cpp`):
+    실기 H 작업대 4: 마커 위치는 벽 위 중심 2~4 cm 안이었지만 방향이 등록 방향(라이다로 잰 벽과 0.1° 안 직각)보다 6~9° 틀어져 도크 축이 접근 지점에서 옆 13~37 cm,
+    graceful 제어기가 다리 사이로 28° 꺾어 들어가다 다리 끝에 부딪쳤다. `marker_use_registered_yaw` 면 external_detection 이동량을 마커 방향이 아니라 등록 작업대 방향(getStagingPose 가 받은 자세를 TF 로 옮김)으로 더한다
+    (둘 차이가 `marker_registered_yaw_max_diff` 넘으면 마커 방향). `marker_align` 이면 초기 인식 동안 서서 새 마커 검출(TF 시각이 바뀐 것, 믿는 거리 밖)을 평균해
+    입구(도크 자세 − `pocket_insert_depth`)를 정하고 lidar 포트와 같은 `alignBeforeEntry`(pocket_align_* 값)로 축 위 입구 앞에 곧게 선 뒤, 마지막 평균 도크 자세를 이번 도킹 동안 고정한다.
+    서버 재시도는 정렬 없이 고정 자세를 이어 쓴다. H 켬, initial_perception_timeout 45 s. **실기 확인 전.**
 - `marker_size` 도 선언만 한다(관제가 충전 도크와 같은 요청 모양으로 넣는다).
 - `lift_action_mode` 음수면 도착해도 CN 을 보내지 않는다 (리프트가 적재 장치가 아닌 MH 허리·리프트 없는 EDU·S·SM, 관제가 장치를 움직인다).
 

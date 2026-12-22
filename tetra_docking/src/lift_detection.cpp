@@ -11,6 +11,7 @@
 #include <cmath>
 #include <limits>
 
+#include "angles/angles.h"
 #include "nav2_util/node_utils.hpp"
 
 namespace tetra_docking
@@ -131,18 +132,32 @@ rcl_interfaces::msg::SetParametersResult TetraLiftDock::onParameters(const std::
 }
 
 // 리프트 목표는 늘 마커 번호(dock id)로 온다. 비었을 때만 그 마커 종류의 마지막 검출 번호를 쓴다.
-// 마커가 가까워 믿지 않거나 안 보이면 전에 본 도크 자세로 가고(chooseMarkerDock), 양옆이 보이면 가운데로 옮긴다(centerMarkerDock)
+// marker_align 이면 먼저 입구 앞에서 서서 마커를 평균하고 축에 곧게 선 뒤 그 도크 자세를 고정한다 (alignToMarker).
+// 아니면 마커가 가까워 믿지 않거나 안 보이면 전에 본 도크 자세로 가고(chooseMarkerDock), 양옆이 보이면 가운데로 옮긴다(centerMarkerDock)
 bool TetraLiftDock::refineFromMarker(geometry_msgs::msg::PoseStamped & pose, const std::string & id)
 {
   const rclcpp::Time now = node_->now();
   if (last_marker_refine_.nanoseconds() == 0 || (now - last_marker_refine_).seconds() > kNewSessionGap) {
-    resetMarkerGuide();
+    resetMarkerAlign(marker_retry_);
+    marker_retry_ = false;
   }
   last_marker_refine_ = now;
   geometry_msgs::msg::PoseStamped detected = pose;
   double marker_distance = std::numeric_limits<double>::quiet_NaN();
-  const bool seen = lookupMarkerDock(detected, id, marker_distance);
-  if (!chooseMarkerDock(pose, detected, seen, marker_distance)) {
+  rclcpp::Time marker_stamp{0, 0, RCL_ROS_TIME};
+  const bool seen = lookupMarkerDock(detected, id, marker_distance, marker_stamp);
+  // 마커 TF 는 마지막 검출에 멈춰 있어도 버퍼에 남는다. 새 검출만 평균에 넣는다
+  const bool fresh = seen && marker_stamp != last_marker_stamp_;
+  if (fresh) {
+    last_marker_stamp_ = marker_stamp;
+  }
+  if (alignToMarker(detected, seen, fresh, marker_distance, now)) {
+    return false;
+  }
+  if (marker_locked_) {
+    pose = marker_dock_;
+    pose.header.stamp = now;
+  } else if (!chooseMarkerDock(pose, detected, seen, marker_distance)) {
     return false;
   }
   centerMarkerDock(pose);
@@ -151,8 +166,9 @@ bool TetraLiftDock::refineFromMarker(geometry_msgs::msg::PoseStamped & pose, con
   return true;
 }
 
-// 마커 TF 로 도크 자세를 구한다. marker_distance 는 지금 로봇(base)과 마커 사이 평면 거리 (모르면 NaN)
-bool TetraLiftDock::lookupMarkerDock(geometry_msgs::msg::PoseStamped & pose, const std::string & id, double & marker_distance)
+// 마커 TF 로 도크 자세를 구한다. marker_distance 는 지금 로봇(base)과 마커 사이 평면 거리 (모르면 NaN), marker_stamp 는 검출 시각
+bool TetraLiftDock::lookupMarkerDock(
+  geometry_msgs::msg::PoseStamped & pose, const std::string & id, double & marker_distance, rclcpp::Time & marker_stamp)
 {
   const DetectionSource source = detectionSource();
   std::string marker_id = id;
@@ -167,6 +183,7 @@ bool TetraLiftDock::lookupMarkerDock(geometry_msgs::msg::PoseStamped & pose, con
   try {
     auto tf = tf2_buffer_->lookupTransform(pose.header.frame_id, target_frame, tf2::TimePointZero);
     pose.header.stamp = tf.header.stamp;
+    marker_stamp = rclcpp::Time(tf.header.stamp, RCL_ROS_TIME);
     pose.pose.position.x = tf.transform.translation.x;
     pose.pose.position.y = tf.transform.translation.y;
     pose.pose.position.z = tf.transform.translation.z;
@@ -177,7 +194,12 @@ bool TetraLiftDock::lookupMarkerDock(geometry_msgs::msg::PoseStamped & pose, con
       marker_distance = std::hypot(tf.transform.translation.x - robot.x, tf.transform.translation.y - robot.y);
     }
     if (tag_tf_as_detection_) {
-      applyExternalDetection(pose);
+      std::optional<double> registered_yaw;
+      double yaw = 0.0;
+      if (marker_registered_yaw_ && registeredYawIn(pose.header.frame_id, yaw)) {
+        registered_yaw = yaw;
+      }
+      applyExternalDetection(pose, registered_yaw);
     }
     return true;
   } catch (const tf2::TransformException & ex) {
@@ -186,17 +208,32 @@ bool TetraLiftDock::lookupMarkerDock(geometry_msgs::msg::PoseStamped & pose, con
   }
 }
 
-// SimpleNonChargingDock 이 detected_dock_pose 토픽에 하는 것과 같다: 회전을 돌려 yaw 만 남기고, 그 방향으로 이동량을 더한다
-void TetraLiftDock::applyExternalDetection(geometry_msgs::msg::PoseStamped & pose) const
+// SimpleNonChargingDock 이 detected_dock_pose 토픽에 하는 것과 같다: 회전을 돌려 yaw 만 남기고, 그 방향으로 이동량을 더한다.
+// yaw_override 가 있으면(등록 작업대 방향) 마커 방향 대신 그 방향으로 이동량을 더한다: 멀리서 본 마커 방향은 한 장마다 7~9 도 흔들려
+// 0.62 m 이동량이 옆 10 cm 가까이 흔들렸다 (실기 H 2026-12-22). 마커와 등록 방향이 max_diff 넘게 다르면 마커가 다른 것이라 보고 마커 방향을 쓴다
+void TetraLiftDock::applyExternalDetection(geometry_msgs::msg::PoseStamped & pose, std::optional<double> yaw_override) const
 {
   tf2::Quaternion marker;
   tf2::fromMsg(pose.pose.orientation, marker);
-  const double yaw = tf2::getYaw(marker * external_detection_rotation_);
+  double yaw = tf2::getYaw(marker * external_detection_rotation_);
+  if (yaw_override) {
+    const double diff = angles::shortest_angular_distance(*yaw_override, yaw);
+    if (std::abs(diff) <= marker_registered_yaw_max_diff_) {
+      yaw = *yaw_override;
+    } else {
+      RCLCPP_WARN_THROTTLE(
+        node_->get_logger(), *node_->get_clock(), 2000,
+        "Lift dock: marker heading %.1f deg from the registered workstation heading (limit %.1f); using the marker heading",
+        angles::to_degrees(diff), angles::to_degrees(marker_registered_yaw_max_diff_));
+    }
+  }
+  const PocketPose dock = dockFromMarker(
+    pose.pose.position.x, pose.pose.position.y, yaw, external_detection_translation_x_, external_detection_translation_y_);
   tf2::Quaternion flat;
-  flat.setRPY(0.0, 0.0, yaw);
+  flat.setRPY(0.0, 0.0, dock.yaw);
   pose.pose.orientation = tf2::toMsg(flat);
-  pose.pose.position.x += std::cos(yaw) * external_detection_translation_x_ - std::sin(yaw) * external_detection_translation_y_;
-  pose.pose.position.y += std::sin(yaw) * external_detection_translation_x_ + std::cos(yaw) * external_detection_translation_y_;
+  pose.pose.position.x = dock.x;
+  pose.pose.position.y = dock.y;
   pose.pose.position.z = 0.0;
 }
 

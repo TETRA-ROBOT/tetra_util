@@ -62,7 +62,11 @@ void TetraLiftDock::configurePocketAlign(const rclcpp_lifecycle::LifecycleNode::
   a.settle_detections = declareAndGet<int>(node, name + ".pocket_align_settle_detections", 5);
   a.max_attempts = declareAndGet<int>(node, name + ".pocket_align_max_attempts", 3);
   a.timeout = declareAndGet<double>(node, name + ".pocket_align_timeout", 35.0);
-  if (!a.enabled) {
+  // 카메라 마커 방식도 같은 정렬을 쓴다 (src/lift_marker_align.cpp). 둘 중 하나라도 켜면 충돌 검사를 만든다
+  marker_align_enabled_ = declareAndGet<bool>(node, name + ".marker_align", false);
+  marker_registered_yaw_ = declareAndGet<bool>(node, name + ".marker_use_registered_yaw", false);
+  marker_registered_yaw_max_diff_ = declareAndGet<double>(node, name + ".marker_registered_yaw_max_diff", 0.35);
+  if (!a.enabled && !marker_align_enabled_) {
     return;
   }
   // 도킹 제어기의 충돌 검사와 같은 토픽 (opennav_docking Controller 가 같은 이름으로 선언한다)
@@ -83,16 +87,24 @@ geometry_msgs::msg::PoseStamped TetraLiftDock::getStagingPose(
   const geometry_msgs::msg::Pose & pose, const std::string & frame)
 {
   // 도킹 서버는 처음과 재시도(resetApproach) 앞에서 부른다. 재시도는 초기 인식 없이 접근하므로 정렬할 수 없다
-  const bool retry = last_pocket_refine_.nanoseconds() != 0 && (node_->now() - last_pocket_refine_).seconds() < kRetryGap;
+  const auto recent = [this](const rclcpp::Time & last) {
+      return last.nanoseconds() != 0 && (node_->now() - last).seconds() < kRetryGap;
+    };
+  const bool retry = recent(last_pocket_refine_) || recent(last_marker_refine_);
   pocket_align_.skip_next_session = retry;
+  marker_retry_ = retry;
+  // 마커 방식이 방향을 빌려 쓰는 등록 작업대 자세 (지도 프레임). 처음과 재시도 모두 같은 등록 자세로 불린다
+  registered_dock_.header.frame_id = frame;
+  registered_dock_.header.stamp = rclcpp::Time(0);
+  registered_dock_.pose = pose;
   return SimpleNonChargingDock::getStagingPose(pose, frame);
 }
 
 // 새 도킹 목표(refineFromPocket 이 기억한 포트를 버릴 때)마다 부른다
-void TetraLiftDock::resetPocketAlign()
+void TetraLiftDock::resetPocketAlign(bool enabled)
 {
   auto & a = pocket_align_;
-  a.stage = (a.enabled && !a.skip_next_session) ? PocketAlignStage::kIdle : PocketAlignStage::kDone;
+  a.stage = (enabled && !a.skip_next_session) ? PocketAlignStage::kIdle : PocketAlignStage::kDone;
   a.skip_next_session = false;
   a.attempts = 0;
   a.linear = 0.0;
