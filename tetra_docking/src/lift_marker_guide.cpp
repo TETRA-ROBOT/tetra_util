@@ -40,11 +40,12 @@ void TetraLiftDock::configureMarkerGuide(const rclcpp_lifecycle::LifecycleNode::
     RCLCPP_WARN(node->get_logger(), "%s.marker_center needs pocket_scan_topic; not centering", name.c_str());
     marker_guide_.center = false;
   }
+  configureMarkerWall(node, name);
 }
 
 bool TetraLiftDock::scanNeeded(DetectionSource source) const
 {
-  return source == DetectionSource::kLidar || (isMarkerSource(source) && marker_guide_.center);
+  return source == DetectionSource::kLidar || (isMarkerSource(source) && (marker_guide_.center || marker_wall_));
 }
 
 void TetraLiftDock::resetMarkerGuide()

@@ -35,28 +35,38 @@ void TetraLiftDock::resetMarkerAlign(bool retry)
   resetPocketAlign(marker_align_enabled_);
 }
 
-// getStagingPose 가 받아 둔 등록 작업대 자세의 방향을 frame(도킹 서버 고정 프레임, 보통 odom)에서 구한다. 도킹 한 번 동안 처음 값을 쓴다
+// getStagingPose 가 받아 둔 등록 작업대 자세의 방향을 frame(도킹 서버 고정 프레임, 보통 odom)에서 구한다. 도킹 한 번 동안 처음 값을 쓴다.
+// marker_wall_yaw 면 서서 마커를 모으는 동안 뒤 벽 방향을 재어 한 번 바꾼다 (lift_marker_wall.cpp). 바꾸면 등록 방향으로 모은 평균은 버린다
 bool TetraLiftDock::registeredYawIn(const std::string & frame, double & yaw)
 {
   if (registered_dock_.header.frame_id.empty()) {
     return false;
   }
-  if (registered_yaw_fixed_ && registered_yaw_frame_ == frame) {
-    yaw = *registered_yaw_fixed_;
-    return true;
+  if (!registered_yaw_fixed_ || registered_yaw_frame_ != frame) {
+    try {
+      const auto registered = tf2_buffer_->transform(registered_dock_, frame, tf2::durationFromSec(0.1));
+      registered_fixed_pose_ = {registered.pose.position.x, registered.pose.position.y, tf2::getYaw(registered.pose.orientation)};
+      registered_yaw_fixed_ = registered_fixed_pose_.yaw;
+      registered_yaw_frame_ = frame;
+      wall_yaw_locked_ = false;
+    } catch (const tf2::TransformException & ex) {
+      RCLCPP_WARN_THROTTLE(
+        node_->get_logger(), *node_->get_clock(), 2000, "Lift dock: registered workstation pose to %s failed: %s",
+        frame.c_str(), ex.what());
+      return false;
+    }
   }
-  try {
-    const auto registered = tf2_buffer_->transform(registered_dock_, frame, tf2::durationFromSec(0.1));
-    yaw = tf2::getYaw(registered.pose.orientation);
-    registered_yaw_fixed_ = yaw;
-    registered_yaw_frame_ = frame;
-    return true;
-  } catch (const tf2::TransformException & ex) {
-    RCLCPP_WARN_THROTTLE(
-      node_->get_logger(), *node_->get_clock(), 2000, "Lift dock: registered workstation pose to %s failed: %s",
-      frame.c_str(), ex.what());
-    return false;
+  // 움직이는 동안의 스캔은 TF 와 시각이 어긋나므로 입구 앞 정렬에서 서 있을 때만 잰다 (들어가는 중에는 바꾸지 않는다)
+  double wall_yaw = 0.0;
+  if (marker_wall_ && !wall_yaw_locked_ && markerAligning() && pocket_align_.stage != PocketAlignStage::kDriving &&
+    measureWallYaw(frame, registered_fixed_pose_, wall_yaw))
+  {
+    registered_yaw_fixed_ = wall_yaw;
+    wall_yaw_locked_ = true;
+    marker_average_.reset();
   }
+  yaw = *registered_yaw_fixed_;
+  return true;
 }
 
 // true 면 아직 정렬하는 중이라 이번 주기는 도크 자세를 내지 않는다 (서버는 초기 인식에 머문다)

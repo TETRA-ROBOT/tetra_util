@@ -10,6 +10,7 @@
 #include "std_msgs/msg/int32.hpp"
 #include "geometry_msgs/msg/twist.hpp"
 #include "sensor_msgs/msg/laser_scan.hpp"
+#include "tetra_docking/marker_wall.hpp"
 #include "tf2_ros/buffer.h"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2/utils.h"
@@ -95,6 +96,13 @@ protected:
   // 등록 방향을 고정 프레임으로 옮긴 값. 도킹 한 번 동안 처음 값을 쓴다 (AMCL 이 움직일 때마다 map→odom 을 고쳐 축이 돌았다)
   std::optional<double> registered_yaw_fixed_;
   std::string registered_yaw_frame_;
+  // 뒤 벽으로 잰 방향 (src/lift_marker_wall.cpp). AMCL 방향 오차를 물려받는 등록 방향 대신 쓴다
+  void configureMarkerWall(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name);
+  bool measureWallYaw(const std::string & frame, const PocketPose & registered, double & yaw);
+  bool marker_wall_{false};
+  WallHeadingParams marker_wall_params_;
+  bool wall_yaw_locked_{false};
+  PocketPose registered_fixed_pose_;
   MarkerDockAverage marker_average_;
   rclcpp::Time marker_average_settle_{0, 0, RCL_ROS_TIME};
   rclcpp::Time last_marker_stamp_{0, 0, RCL_ROS_TIME};

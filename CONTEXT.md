@@ -178,6 +178,13 @@
     - 정렬 주행이 `pocket_align_stall_time`(2 s) 넘게 3 mm·0.3° 도 못 나아가면 서서 다시 잰다 (`alignProgressed`). 주행 중 2 초마다 남은 거리·각·명령을,
       서서 검출을 3 초 넘게 기다리면 몇 장 받았는지를 로그로 남긴다. H 주행 허용 `pocket_align_xy_tolerance` 0.012·`_yaw_tolerance` 0.02 (기본 0.008·0.012 는 무거운 H 가
       최소 회전 0.05 rad/s 에 돌지 않아 못 맞춘 것으로 봄). **실기 확인 전.**
+    2026-12-22 13:15 다시 (도킹은 됐지만 7 도 비뚤게 섬, 지도 기록 offset 7.06°): 로봇은 플러그인 축대로 곧게 들어갔다(입구 -0.18°, 범퍼 옆 -0.006 m).
+    축 방향인 등록 방향을 odom 으로 옮길 때 AMCL 방향이 약 7 도 틀려 있었다 (map→odom 방향이 13:15 179.5° → 13:16 186.6° → 13:30 193.7°).
+    **뒤 벽 방향 `marker_wall_yaw`**(`src/lift_marker_wall.cpp`, 계산 `include/tetra_docking/marker_wall.hpp`·`test/test_marker_wall.cpp`, H 켬):
+    입구 앞 정렬에서 서 있을 때 `pocket_scan_topic` 스캔을 등록 자세 기준으로 옮겨 선분을 찾고(line_dock 의 extractLineSegments),
+    등록 자세 앞 0.2~2.5 m·옆 0.6 m 안, 등록 방향에 수직에서 `marker_wall_max_diff`(0.26 rad) 안, `marker_wall_min_length`(0.4 m) 넘는 가장 긴 선분의 법선을
+    이번 도킹의 방향으로 한 번 고정한다(그때까지 모은 마커 평균은 버림). 못 찾으면 예전처럼 등록 방향. 들어가는 중에는 바꾸지 않는다. 앞으로 도킹하는 로봇만.
+    13:30 스캔: 뒤 벽 0.85 m·RMS 4.5 mm, 벽 법선 -2.9°·다리 안쪽 면 -3.1°·-1.9° 로 서로 1° 안 (그때 AMCL 축은 약 3° 틀림). **실기 도킹 확인 전.**
 - `marker_size` 도 선언만 한다(관제가 충전 도크와 같은 요청 모양으로 넣는다).
 - `lift_action_mode` 음수면 도착해도 CN 을 보내지 않는다 (리프트가 적재 장치가 아닌 MH 허리·리프트 없는 EDU·S·SM, 관제가 장치를 움직인다).
 

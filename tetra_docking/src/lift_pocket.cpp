@@ -75,7 +75,7 @@ void TetraLiftDock::configurePocket(const rclcpp_lifecycle::LifecycleNode::Share
   pocket_blocked_timeout_ = declareAndGet<double>(node, name + ".pocket_blocked_timeout", 10.0);
 }
 
-// ㄷ 자 포트 방식, 또는 마커 방식에서 양옆 가운데 맞추기를 켰을 때만 스캔을 받는다 (lift_detection.cpp scanNeeded)
+// ㄷ 자 포트 방식, 또는 마커 방식에서 양옆 가운데 맞추기·뒤 벽 방향을 켰을 때만 스캔을 받는다 (lift_detection.cpp scanNeeded)
 void TetraLiftDock::setPocketActive(bool active)
 {
   if (!active || scan_topic_.empty()) {
@@ -91,7 +91,9 @@ void TetraLiftDock::setPocketActive(bool active)
     scan_topic_, rclcpp::SensorDataQoS(),
     [this](const sensor_msgs::msg::LaserScan::SharedPtr msg) { scanCallback(msg); });
   if (detectionSource() != DetectionSource::kLidar) {
-    RCLCPP_INFO(node_->get_logger(), "Lift dock: marker docking centers between the side walls seen on %s", scan_topic_.c_str());
+    RCLCPP_INFO(
+      node_->get_logger(), "Lift dock: marker docking reads the workstation on %s (%s%s)", scan_topic_.c_str(),
+      marker_wall_ ? "wall heading" : "", marker_guide_.center ? (marker_wall_ ? ", side centering" : "side centering") : "");
     return;
   }
   RCLCPP_INFO(
