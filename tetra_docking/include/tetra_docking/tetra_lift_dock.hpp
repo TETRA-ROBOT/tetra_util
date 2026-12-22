@@ -105,6 +105,9 @@ protected:
   bool marker_wall_{false};
   WallHeadingParams marker_wall_params_;
   bool wall_yaw_locked_{false};
+  // 잰 뒤 벽 가운데 (registered_yaw_frame_, yaw = 벽 법선). wall_yaw_locked_ 일 때만 쓴다
+  PocketPose wall_point_fixed_;
+  void logWallDistance(const char * what);
   bool marker_pocket_center_{false};
   PocketCenterParams marker_pocket_params_;
   bool pocket_center_locked_{false};

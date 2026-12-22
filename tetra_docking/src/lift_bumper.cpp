@@ -28,6 +28,26 @@ bool TetraLiftDock::getRefinedPose(geometry_msgs::msg::PoseStamped & pose, std::
   return found;
 }
 
+// 범퍼 판정 때 base 가 잰 뒤 벽에서 얼마인지 (벽 법선 방향). 마커 깊이는 도킹마다 몇 cm 씩 달라
+// (실기 H 2026-12-22: 15:49 도크 자세 1.3 cm 앞에서 눌림, 16:47 같은 자리를 5 cm 지나도 안 눌림) 벽 기준 깊이를 잡을 실측값으로 남긴다
+void TetraLiftDock::logWallDistance(const char * what)
+{
+  if (!wall_yaw_locked_ || registered_yaw_frame_.empty()) {
+    return;
+  }
+  PocketPose robot;
+  if (!lookupPose2d(registered_yaw_frame_, base_frame_id_, robot)) {
+    return;
+  }
+  const double c = std::cos(wall_point_fixed_.yaw);
+  const double s = std::sin(wall_point_fixed_.yaw);
+  const double dx = wall_point_fixed_.x - robot.x;
+  const double dy = wall_point_fixed_.y - robot.y;
+  RCLCPP_INFO(
+    node_->get_logger(), "Lift dock: bumper %s with base %.3f m from the measured back wall (footprint front %.3f m)",
+    what, c * dx + s * dy, footprint_.front);
+}
+
 void TetraLiftDock::configureMarkerHeadingPriority(
   const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name)
 {
@@ -81,6 +101,7 @@ bool TetraLiftDock::isDockedByBumper()
         RCLCPP_INFO(
           node_->get_logger(), "Workstation bumper pressed %.3f m from the dock pose (lateral %.3f m): docked",
           bumper_contact_.lastAxis().depth, bumper_contact_.lastAxis().lateral);
+        logWallDistance("pressed");
       }
       return true;
     case BumperContactDecision::kOvershot:
@@ -88,6 +109,7 @@ bool TetraLiftDock::isDockedByBumper()
       RCLCPP_ERROR(
         node_->get_logger(), "Bumper not pressed %.3f m past the workstation dock pose (limit %.3f m), stopping docking",
         bumper_contact_.lastAxis().depth, bumper_contact_.params().overtravel);
+      logWallDistance("not pressed");
       throw opennav_docking_core::FailedToControl("Dock bumper not pressed past the dock pose");
     default:
       return false;

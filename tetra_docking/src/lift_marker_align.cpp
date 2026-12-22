@@ -67,6 +67,8 @@ bool TetraLiftDock::registeredYawIn(const std::string & frame, double & yaw)
     if (!wall_yaw_locked_) {
       registered_yaw_fixed_ = angles::normalize_angle(registered_fixed_pose_.yaw + wall.offset);
       wall_yaw_locked_ = true;
+      // 범퍼가 닿을 때 base 가 벽에서 얼마인지 남기려고 기억한다 (lift_bumper.cpp logWallDistance)
+      wall_point_fixed_ = composePose(registered_fixed_pose_, PocketPose{wall.middle.x, wall.middle.y, wall.offset});
       marker_average_.reset();
       RCLCPP_INFO(
         node_->get_logger(),
