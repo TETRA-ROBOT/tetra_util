@@ -155,7 +155,7 @@
   - **마커 마지막 구간**(2026-12-16, `src/lift_marker_guide.cpp`, 판단 `include/tetra_docking/marker_guide.hpp`·`test/test_marker_guide.cpp`): 마커는 작업대 안쪽 끝에 있어 들어갈수록 영상보다 커져 놓치거나
     일부만 보인 채 틀어진 자세가 나온다. `marker_trust_distance`(0 = 끔) 안이면 새 검출을 버리고 이번 도킹에서 전에 믿은 도크 자세(도킹 서버 프레임)로 간다(안 보여도 같다).
     `marker_center` 면 `pocket_scan_topic` 을 마커 방식에서도 구독해, 도크 자세 앞 `marker_center_distance` 안·로봇이 `marker_center_max_yaw` 안으로 나란할 때 양옆 여유(외곽에서 `marker_center_side_reach` 안의 점)가
-    같아지게 도크 자세를 옆으로 옮긴다(최대 `marker_center_max_shift`, 평활 `marker_center_filter_coef`, 못 재면 지난 값). 방향은 마커 그대로. H 만 켬(0.9 m, 실기 확인 전).
+    같아지게 도크 자세를 옆으로 옮긴다(최대 `marker_center_max_shift`, 평활 `marker_center_filter_coef`, 못 재면 지난 값). 방향은 마커 그대로. H 는 켰다가 2026-12-22 껐다 (다리 사이 여유 판독이 튀어 도크 자세를 ±10 cm 흔들었다, 입구 앞 정렬로 대신함).
     1 초마다 INFO 로 믿은 마커의 도크 자세와, 가운데 맞추기 동안 로봇의 도크 앞 거리·옆·각·양옆 여유·옮긴 양을 남긴다("Lift dock guide:").
   - **마커 입구 앞 정렬**(2026-12-22, `marker_align`·`marker_use_registered_yaw`, `src/lift_marker_align.cpp`, 계산 `include/tetra_docking/marker_dock_average.hpp`·`test/test_marker_dock_average.cpp`):
     실기 H 작업대 4: 마커 위치는 벽 위 중심 2~4 cm 안이었지만 방향이 등록 방향(라이다로 잰 벽과 0.1° 안 직각)보다 6~9° 틀어져 도크 축이 접근 지점에서 옆 13~37 cm,
