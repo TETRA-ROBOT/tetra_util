@@ -36,6 +36,7 @@
 #include "tetra_docking/line_dock_tracker.hpp"
 #include "tetra_docking/bumper_contact_tracker.hpp"
 #include "tetra_docking/contact_settle.hpp"
+#include "tetra_docking/undock_distance.hpp"
 
 namespace tetra_docking
 {
@@ -199,6 +200,8 @@ protected:
   // 범퍼 접촉 도킹 (bumper_contact.cpp, 판단은 bumper_contact.hpp): 충전 신호가 없는 도크는 범퍼 눌림을 도착으로 본다
   bool isDockedByBumper();
   BumperContactTracker bumper_contact_;
+  // 관제가 언도킹 직전에 넣는 준비 지점까지 거리 (src/undock_distance.cpp)
+  UndockDistance undock_distance_;
   std::atomic<bool> bumper_contact_logged_{false};
 
   // 접점 뒤 범퍼 풀기 (contact_settle.cpp, 상태 기계는 contact_settle_plan.cpp)

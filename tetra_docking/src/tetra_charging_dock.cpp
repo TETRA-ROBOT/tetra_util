@@ -112,6 +112,7 @@ void TetraChargingDock::configure(
   configureApproachShaping(node, name);
   configureDockOffset(node, name);
   configureApproachOptions(node, name);
+  undock_distance_.configure(node, name);
   configureYawLock(node, name);
   configureTagSearch(node, name);
   configureLidarDetection(node, name);

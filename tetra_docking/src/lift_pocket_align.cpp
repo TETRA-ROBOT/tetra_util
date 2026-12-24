@@ -19,6 +19,7 @@
 #include "geometry_msgs/msg/pose2_d.hpp"
 #include "nav2_util/node_utils.hpp"
 #include "opennav_docking_core/docking_exceptions.hpp"
+#include "tetra_docking/undock_extension.hpp"
 #include "tf2/utils.h"
 
 namespace tetra_docking
@@ -95,8 +96,15 @@ geometry_msgs::msg::PoseStamped TetraLiftDock::getStagingPose(
   const bool retry = recent(last_pocket_refine_) || recent(last_marker_refine_);
   geometry_msgs::msg::PoseStamped on_axis;
   if (!retry && undockStagingOnAxis(pose, frame, on_axis)) {
+    undock_distance_.extend(on_axis, marker_dock_.pose, pose);
     return on_axis;
   }
+  if (!retry && isUndockRequest(pose, frame)) {
+    auto staging = SimpleNonChargingDock::getStagingPose(pose, frame);
+    undock_distance_.extend(staging, pose, pose);
+    return staging;
+  }
+  undock_distance_.clear();
   pocket_align_.skip_next_session = retry;
   marker_retry_ = retry;
   // 마커 방식이 방향을 빌려 쓰는 등록 작업대 자세 (지도 프레임). 처음과 재시도 모두 같은 등록 자세로 불린다
@@ -113,6 +121,14 @@ geometry_msgs::msg::PoseStamped TetraLiftDock::getStagingPose(
     return here;
   }
   return SimpleNonChargingDock::getStagingPose(pose, frame);
+}
+
+// 언도킹은 로봇 자신의 자세를 도크 자세로 넘긴다. 도킹은 등록 자세(staging 에서 떨어진 곳)라 겹치지 않는다
+bool TetraLiftDock::isUndockRequest(const geometry_msgs::msg::Pose & pose, const std::string & frame)
+{
+  PocketPose robot;
+  return lookupPose2d(frame, base_frame_id_, robot) &&
+         std::hypot(pose.position.x - robot.x, pose.position.y - robot.y) < kUndockPoseTolerance;
 }
 
 // 언도킹: Jazzy 는 지금 로봇 자세(고정 프레임)를 도크 자세로 보고 그 방향으로 staging 을 잡아, 몇 도 비뚤게 선 로봇이

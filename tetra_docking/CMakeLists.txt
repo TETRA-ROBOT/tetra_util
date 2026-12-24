@@ -91,6 +91,7 @@ add_library(tetra_docking_plugins SHARED
   src/lift_bumper.cpp
   src/lift_pocket_align.cpp
   src/pocket_align_plan.cpp
+  src/undock_distance.cpp
 )
 
 ament_target_dependencies(tetra_docking_plugins ${dependencies})
@@ -150,6 +151,8 @@ if(BUILD_TESTING)
   # 마커 작업대 도킹의 뒤 벽 방향 (AMCL 대신 벽으로 도크 축 방향)
   ament_add_gtest(test_heading_priority test/test_heading_priority.cpp)
   ament_add_gtest(test_backward_projection test/test_backward_projection.cpp)
+  # 언도킹을 도킹 준비 지점까지 늘리기 (헤더만)
+  ament_add_gtest(test_undock_extension test/test_undock_extension.cpp)
   ament_add_gtest(test_axis_follow test/test_axis_follow.cpp src/pocket_detection.cpp)
   ament_target_dependencies(test_axis_follow angles)
   ament_add_gtest(test_marker_wall test/test_marker_wall.cpp src/marker_wall.cpp src/line_dock.cpp src/pocket_detection.cpp)

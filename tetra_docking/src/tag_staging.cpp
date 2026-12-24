@@ -9,18 +9,13 @@
 #include "tetra_docking/backward_projection.hpp"
 #include "angles/angles.h"
 #include "tetra_docking/tag_search_plan.hpp"
+#include "tetra_docking/undock_extension.hpp"
 
 #include <cmath>
 #include <algorithm>
 
 namespace tetra_docking
 {
-
-namespace
-{
-// 언도킹은 로봇 자신의 자세를 도크 자세로 넘긴다 (docking_server undockRobot)
-constexpr double kUndockPoseTolerance = 0.02;
-}  // namespace
 
 void TetraChargingDock::configureTagStaging(
   const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name)
@@ -83,8 +78,12 @@ geometry_msgs::msg::PoseStamped TetraChargingDock::getStagingPose(
     geometry_msgs::msg::Pose dock_like = pose;
     dock_like.orientation = nav2_util::geometry_utils::orientationAroundZAxis(
       undockDockYaw(tf2::getYaw(pose.orientation), jazzy_backward_fix_));
-    return SimpleChargingDock::getStagingPose(dock_like, frame);
+    auto staging = SimpleChargingDock::getStagingPose(dock_like, frame);
+    // 관제가 준비 지점까지 거리를 넣었으면 거기까지 한 번에 나온다 (undock_extension.hpp)
+    undock_distance_.extend(staging, dock_like, pose);
+    return staging;
   }
+  undock_distance_.clear();
   if (isRetryingApproach()) {
     // 재시도(resetApproach): 도킹 서버는 초기 인식 없이 바로 접근(approachDock)으로 들어가 getRefinedPose 가 false 면
     // 그 자리에서 검출 실패(904)로 끝낸다. 예전처럼 탐색 상태를 지우면 가운데 맞추기·확인·탐색이 false 를 내, 재시도가

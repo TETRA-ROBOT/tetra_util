@@ -27,6 +27,7 @@
 #include "tetra_docking/pocket_align_plan.hpp"
 #include "tetra_docking/marker_guide.hpp"
 #include "tetra_docking/marker_dock_average.hpp"
+#include "tetra_docking/undock_distance.hpp"
 #include "nav2_costmap_2d/costmap_topic_collision_checker.hpp"
 
 #include <array>
@@ -62,6 +63,8 @@ protected:
   bool isDockedByBumper();
   void stopIfPressedEarly();
   BumperContactTracker bumper_contact_;
+  // 관제가 언도킹 직전에 넣는 준비 지점까지 거리 (src/undock_distance.cpp)
+  UndockDistance undock_distance_;
   std::atomic<bool> bumper_contact_logged_{false};
 
   // 검출 방식 (src/lift_detection.cpp). 충전 도크와 같은 detection_source 값·같은 판단(detection_source.hpp)이고
@@ -130,6 +133,7 @@ protected:
   // 언도킹을 고정한 작업대 축의 staging 으로 (src/lift_pocket_align.cpp)
   bool undockStagingOnAxis(
     const geometry_msgs::msg::Pose & pose, const std::string & frame, geometry_msgs::msg::PoseStamped & staging);
+  bool isUndockRequest(const geometry_msgs::msg::Pose & pose, const std::string & frame);
   // 마커 마지막 구간 heading 우선 (src/lift_bumper.cpp, heading_priority.hpp)
   void configureMarkerHeadingPriority(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name);
   void shapeMarkerFinalApproach(geometry_msgs::msg::PoseStamped & pose);

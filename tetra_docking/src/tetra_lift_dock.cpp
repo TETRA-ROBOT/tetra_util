@@ -55,6 +55,7 @@ void TetraLiftDock::configure(
   configurePocketAlign(node, name);
   configureDetection(node, name);
   configureMarkerOffset(node, name);
+  undock_distance_.configure(node, name);
   bumper_contact_.configure(node, name, tf, base_frame_id_);
 
   RCLCPP_INFO(

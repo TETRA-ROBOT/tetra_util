@@ -235,3 +235,10 @@
   포트 축 위, 앞 끝이 입구 `pocket_align_distance` 앞인 자리로 회전 → 직진 → 회전(planDirectStagingStep, odom, local costmap 충돌 검사)하고, 멈춰서 다시 재
   축에서 `pocket_align_accept_lateral`·`_yaw` 안일 때만 도크 자세를 낸다. 3 번·`pocket_align_timeout` 넘으면 905. 서버 재시도는 초기 인식이 없어 정렬할 수 없어 M 작업대 서버는 max_retries 0.
 - M 은 이 도크를 기본 docking_server(후진)가 아니라 tetra_config 의 전진 서버 `lift_docking_server` 로 쓴다 (tetra_config CONTEXT, 관제 `lift-dock-server.ts`).
+
+
+## 언도킹 거리 늘리기 (`<dock>.undock_staging_distance`)
+
+관제가 언도킹 목표 직전에 넣는, 한 번만 쓰는 값(m)이다. 0 이거나 없으면 YAML 의 `staging_x_offset` 만큼만 나온다. 언도킹 staging 을 도크 축을 따라 이 거리까지 늘리고
+(`src/undock_distance.cpp`, 계산 `include/tetra_docking/undock_extension.hpp`), YAML 거리보다 짧게는 하지 않으며 2.0 m 를 넘는 값은 받지 않는다. 도킹이 시작되면 남은 값을 지운다.
+충전 도크(`tetra_charging_dock`)와 리프트 도크(`tetra_lift_dock`, ㄷ 자 포트는 포트 축)에 모두 있다. 시험 `test/test_undock_extension.cpp`. 실제 로봇에서는 아직 확인하지 않았다.
