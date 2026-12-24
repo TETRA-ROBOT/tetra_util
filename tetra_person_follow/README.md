@@ -33,7 +33,7 @@
 
 `mode_reason`: fusion_ready, no_camera, no_detector, no_camera_info, no_lidar, no_depth, no_tf, forced, forced_unavailable, no_sensor.
 
-파라미터: `mode`, `scan_topic`(H·MH `/scan_merge`, 나머지 `/scan`), `color_topic`(`/camera1/color/image_raw`), `depth_topic`(`/camera1/depth/image_rect_raw`),
+파라미터: `mode`, `scan_topic`(H·MH `/scan_merge`, 나머지 `/scan`), `color_topics`(쉼표 목록, 3 개까지. 비우면 `color_topic`), `color_topic`(`/camera1/color/image_raw`), `depth_topic`(`/camera1/depth/image_rect_raw`),
 `*_info_topic`(비우면 같은 폴더의 camera_info), `base_frame`·`track_frame`(odom)·`global_frame`(map), `model_dir`, `camera_rate_hz`(8),
 `lock_max_range`(1.5), `lock_half_angle_deg`(35), `ambiguity_margin`(0.4), `lost_timeout`(1.0), `max_range`(6).
 
@@ -43,6 +43,7 @@
 - `camera_people.py`: MobileNet-SSD(VOC, person=15). 깊이는 컬러에 정렬돼 있지 않아(H·MH 160x120) 상자를 정규 좌표로 깊이 영상에 옮겨 상체 중앙값.
   상체 HSV 히스토그램으로 같은 사람인지 본다.
 - `fusion.py`: 카메라 시야 안인데 사람 상자가 없는 라이다 후보는 잠글 수 없고 신뢰 0.2 (책상·의자 다리, 기둥).
+- `feet.py`: 깊이에서 바닥 위 6~30 cm 점을 스캔처럼 만들어 발·다리 한 쌍을 찾는다. `camera_set.py`: 카메라마다 따로 처리해 합친다.
 - `tracker.py`: odom 등속 칼만, gate 0.6 m(+1 m/s × 놓친 시간, 최대 1.5 m), 옷 색이 다르면 붙이지 않음, 구별 못 할 두 사람이 0.5 초 → lost(ambiguous), 1 초 못 보면 lost(not_seen).
 - `mode_select.py`: 위 표.
 

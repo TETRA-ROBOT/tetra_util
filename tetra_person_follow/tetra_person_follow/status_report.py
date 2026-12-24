@@ -2,19 +2,13 @@
 
 import math
 from dataclasses import dataclass
-from typing import Dict, Optional, Union
+from typing import Dict, List, Optional, Tuple, Union
 
 from tetra_person_follow.geometry import Pose2D
 from tetra_person_follow.mode_select import ModeDecision
 from tetra_person_follow.tracker import TrackSnapshot
 
 JsonValue = Union[None, bool, int, float, str, Dict[str, object]]
-
-
-def camera_info_topic_for(image_topic: str) -> str:
-    """'/camera1/color/image_raw' → '/camera1/color/camera_info' (image_transport 관례: 마지막 이름만 바꾼다)."""
-    namespace, separator, _ = image_topic.rstrip('/').rpartition('/')
-    return f'{namespace}/camera_info' if separator else 'camera_info'
 
 
 @dataclass(frozen=True)
@@ -32,6 +26,34 @@ class StreamState:
 
 
 @dataclass(frozen=True)
+class CameraReport:
+    """고른 카메라 한 대의 상태. people·feet 은 방금 그 카메라가 본 사람 상자·발의 수."""
+    color: StreamState
+    depth: StreamState
+    tf_ok: bool
+    people: int = 0
+    feet: int = 0
+
+    @property
+    def reason(self) -> Optional[str]:
+        """이 카메라로 사람을 볼 수 없는 첫 이유. 깊이는 없어도 된다 (라이다와 묶거나 발 끝을 바닥에 내려 쓴다)."""
+        if not self.color.alive:
+            return 'no_camera'
+        if not self.color.has_info:
+            return 'no_camera_info'
+        return None if self.tf_ok else 'no_tf'
+
+    @property
+    def ready(self) -> bool:
+        return self.reason is None
+
+    def to_json(self) -> Dict[str, object]:
+        return {'topic': self.color.topic, 'ready': self.ready, 'reason': self.reason,
+                'rate_hz': round(self.color.rate_hz, 1), 'depth': self.depth.alive and bool(self.depth.has_info),
+                'people': self.people, 'feet': self.feet}
+
+
+@dataclass(frozen=True)
 class SensorReport:
     lidar: StreamState
     color: StreamState
@@ -39,12 +61,14 @@ class SensorReport:
     detector_available: bool
     detector_detail: Optional[str]
     tf_ok: bool
+    cameras: Tuple[CameraReport, ...] = ()
 
     def to_json(self) -> Dict[str, object]:
         return {
             'lidar': self.lidar.to_json(),
             'color': self.color.to_json(),
             'depth': self.depth.to_json(),
+            'cameras': [camera.to_json() for camera in self.cameras],
             'detector': {'available': self.detector_available,
                          'kind': 'mobilenet_ssd' if self.detector_available else None,
                          'detail': self.detector_detail},
@@ -61,6 +85,9 @@ def target_json(track: TrackSnapshot, track_in_base: Pose2D, track_in_global: Op
     """track 프레임 추적값 → 거리·방위(base)와 지도 좌표(global, TF 가 없으면 null)."""
     bx, by = track_in_base.apply(track.x, track.y)
     gx, gy = track_in_global.apply(track.x, track.y) if track_in_global is not None else (None, None)
+    feet: List[Dict[str, Optional[float]]] = []
+    if track_in_global is not None:
+        feet = [{'x': _rounded(fx), 'y': _rounded(fy)} for fx, fy in (track_in_global.apply(*foot) for foot in track.feet)]
     return {
         'id': track.track_id,
         'x': _rounded(gx), 'y': _rounded(gy),
@@ -69,6 +96,7 @@ def target_json(track: TrackSnapshot, track_in_base: Pose2D, track_in_global: Op
         'confidence': _rounded(min(1.0, max(0.0, track.confidence)), 2),
         'age_s': _rounded(max(0.0, now - track.last_seen), 2),
         'source': track.source,
+        'feet': feet,
     }
 
 

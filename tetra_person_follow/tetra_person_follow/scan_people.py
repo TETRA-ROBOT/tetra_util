@@ -45,6 +45,8 @@ class PersonCandidate:
     width: float
     kind: str
     confidence: float
+    # 발(다리) 하나하나의 자리. wide 는 나눌 수 없어 비어 있다
+    feet: Tuple[Point, ...] = ()
 
     @property
     def distance(self) -> float:
@@ -93,16 +95,16 @@ def _centroid(points: Sequence[Point]) -> Point:
     return (sum(p[0] for p in points) / len(points), sum(p[1] for p in points) / len(points))
 
 
-def classify_segment(points: Sequence[Point]) -> Optional[Tuple[str, Point, float]]:
+def classify_segment(points: Sequence[Point], leg_max_width: float = LEG_MAX_WIDTH) -> Optional[Tuple[str, Point, float]]:
     """덩어리 하나 → ('leg'|'wide', 중심, 폭). 사람 다리 모양이 아니면 None."""
     if len(points) < MIN_POINTS:
         return None
     width = math.dist(points[0], points[-1])
     if width < LEG_MIN_WIDTH or width > WIDE_MAX_WIDTH:
         return None
-    if width > LEG_MAX_WIDTH and _max_chord_deviation(points) < STRAIGHT_RATIO * width:
+    if width > leg_max_width and _max_chord_deviation(points) < STRAIGHT_RATIO * width:
         return None
-    kind = 'leg' if width <= LEG_MAX_WIDTH else 'wide'
+    kind = 'leg' if width <= leg_max_width else 'wide'
     return kind, _centroid(points), width
 
 
@@ -120,12 +122,12 @@ def _pair_legs(legs: List[Tuple[Point, float]]) -> Tuple[List[Tuple[int, int]], 
     return chosen, [i for i in range(len(legs)) if i not in used]
 
 
-def find_people(segments_base: Sequence[Sequence[Point]]) -> List[PersonCandidate]:
+def find_people(segments_base: Sequence[Sequence[Point]], leg_max_width: float = LEG_MAX_WIDTH) -> List[PersonCandidate]:
     """base 프레임 덩어리들 → 사람 후보 (가까운 순)."""
     legs: List[Tuple[Point, float]] = []
     people: List[PersonCandidate] = []
     for points in segments_base:
-        result = classify_segment(points)
+        result = classify_segment(points, leg_max_width)
         if result is None:
             continue
         kind, center, width = result
@@ -137,16 +139,16 @@ def find_people(segments_base: Sequence[Sequence[Point]]) -> List[PersonCandidat
     for i, j in pairs:
         (ax, ay), (bx, by) = legs[i][0], legs[j][0]
         people.append(PersonCandidate((ax + bx) / 2, (ay + by) / 2, math.dist((ax, ay), (bx, by)),
-                                      'pair', CONFIDENCE_PAIR))
+                                      'pair', CONFIDENCE_PAIR, ((ax, ay), (bx, by))))
     for i in lone:
         (cx, cy), width = legs[i]
-        people.append(PersonCandidate(cx, cy, width, 'leg', CONFIDENCE_LONE_LEG))
+        people.append(PersonCandidate(cx, cy, width, 'leg', CONFIDENCE_LONE_LEG, ((cx, cy),)))
     return sorted(people, key=lambda person: person.distance)
 
 
 def detect_people_in_scan(ranges: Sequence[float], spec: ScanSpec, sensor_in_base: Pose2D,
-                          max_range: float) -> List[PersonCandidate]:
+                          max_range: float, leg_max_width: float = LEG_MAX_WIDTH) -> List[PersonCandidate]:
     """스캔 → base 프레임 사람 후보. sensor_in_base: base 에서 본 라이다 자세."""
     segments = scan_segments(ranges, spec, max_range)
     segments_base = [[sensor_in_base.apply(px, py) for px, py in segment] for segment in segments]
-    return find_people(segments_base)
+    return find_people(segments_base, leg_max_width)

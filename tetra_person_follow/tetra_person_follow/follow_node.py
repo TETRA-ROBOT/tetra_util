@@ -12,7 +12,7 @@ import json
 import math
 import threading
 import time
-from typing import List, Optional
+from typing import List, Optional, Sequence
 
 import rclpy
 from geometry_msgs.msg import PoseStamped
@@ -20,28 +20,24 @@ from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
-from sensor_msgs.msg import CameraInfo, Image, LaserScan
+from sensor_msgs.msg import LaserScan
 from std_msgs.msg import String
 from std_srvs.srv import Trigger
 
-from tetra_person_follow.camera_pipeline import CameraPipeline
 from tetra_person_follow.camera_people import PersonDetector
+from tetra_person_follow.camera_set import TF_OK_WINDOW_S, CameraSet
 from tetra_person_follow.fusion import CameraFrame, Detection, camera_detections, fusion_detections, lidar_detections
 from tetra_person_follow.geometry import quaternion_from_yaw
 from tetra_person_follow.mode_select import ModeDecision, ModeSelector
 from tetra_person_follow.node_params import read_config
 from tetra_person_follow.ros_frames import FrameLookup
 from tetra_person_follow.scan_people import PersonCandidate, ScanSpec, detect_people_in_scan
-from tetra_person_follow.sensor_hub import SensorHub, StaticFacts, TopicNames
+from tetra_person_follow.sensor_hub import SensorHub, StaticFacts
 from tetra_person_follow.status_report import build_status, target_json
 from tetra_person_follow.tracker import PersonTracker, TrackInput
 
-# 카메라 결과는 이만큼 안의 것만 라이다와 묶는다 (사람이 걸으면 0.5 초에 수십 cm 움직인다)
-CAMERA_FRAME_MAX_AGE_S = 0.5
 # 잠금 요청 때 쓸 검출이 이보다 오래됐으면 '사람 없음' (센서가 막 멈췄을 수 있다)
 LOCK_INPUT_MAX_AGE_S = 0.5
-# TF 가 이만큼 안에 한 번이라도 됐으면 살아 있다고 본다
-TF_OK_WINDOW_S = 2.0
 
 
 class PersonFollowerNode(Node):
@@ -50,24 +46,21 @@ class PersonFollowerNode(Node):
         self.config = read_config(self)
         self.frames = FrameLookup(self)
         self.detector = PersonDetector(self.config.model_files)
-        self.camera = CameraPipeline(self.detector, self.frames, self.config.base_frame)
+        self.cameras = CameraSet(self.config.cameras, self.detector, self.frames, self.config.base_frame,
+                                 self.config.floor_frame, self.config.camera_rate_hz)
         self.selector = ModeSelector(self.config.mode)
         self.tracker = PersonTracker(self.config.tracker)
-        self.hub = SensorHub(TopicNames(self.config.scan_topic, self.config.color_topic, self.config.depth_topic))
+        self.hub = SensorHub(self.config.scan_topic, self.config.cameras)
         self.decision = ModeDecision('none', 'no_sensor', None)
         self._lock = threading.Lock()
         self._inputs: List[TrackInput] = []
         self._inputs_at = -math.inf
         self._candidates: List[PersonCandidate] = []
-        self._camera_frame: Optional[CameraFrame] = None
-        self._camera_frame_at = -math.inf
-        self._last_color_processed = -math.inf
         self._lidar_tf_at = -math.inf
-        self._camera_tf_at = -math.inf
         self._last_state = ''
         self._create_interfaces()
         self.get_logger().info(
-            f'scan {self.config.scan_topic}, color {self.config.color_topic}, depth {self.config.depth_topic}, '
+            f'scan {self.config.scan_topic}, cameras {[camera.color for camera in self.config.cameras]}, '
             f'mode {self.config.mode}, detector {"ok" if self.detector.available else self.detector.detail}')
 
     def _create_interfaces(self) -> None:
@@ -77,12 +70,7 @@ class PersonFollowerNode(Node):
                             durability=qos_profile_sensor_data.durability, history=qos_profile_sensor_data.history)
         config = self.config
         self.create_subscription(LaserScan, config.scan_topic, self.on_scan, latest, callback_group=scan_group)
-        self.create_subscription(Image, config.color_topic, self.on_color, latest, callback_group=camera_group)
-        self.create_subscription(Image, config.depth_topic, self.on_depth, latest, callback_group=misc_group)
-        self.create_subscription(CameraInfo, config.color_info_topic, self.camera.on_color_info,
-                                 qos_profile_sensor_data, callback_group=misc_group)
-        self.create_subscription(CameraInfo, config.depth_info_topic, self.camera.on_depth_info,
-                                 qos_profile_sensor_data, callback_group=misc_group)
+        self.cameras.subscribe(self, self.hub, self._wants_images, self.on_camera_frame, camera_group, misc_group)
         reliable = QoSProfile(depth=5, reliability=ReliabilityPolicy.RELIABLE)
         self.status_publisher = self.create_publisher(String, '/person_follow/status', reliable)
         self.target_publisher = self.create_publisher(PoseStamped, '/person_follow/target', reliable)
@@ -108,51 +96,37 @@ class PersonFollowerNode(Node):
         if mode == 'lidar':
             self._step(lidar_detections(candidates), now)
         elif mode == 'fusion':
-            fresh = now - self._camera_frame_at <= CAMERA_FRAME_MAX_AGE_S
-            self._step(fusion_detections(candidates, self._camera_frame if fresh else None), now)
+            self._step(fusion_detections(candidates, self.cameras.fresh_frames(now)), now)
 
-    def on_depth(self, message: Image) -> None:
-        self.hub.mark('depth', time.monotonic())
-        # fusion 도 라이다가 못 본 사람의 거리에 깊이를 쓴다
-        if self.decision.mode in ('camera', 'fusion'):
-            self.camera.on_depth(message)
+    def _wants_images(self) -> bool:
+        return self.decision.mode in ('fusion', 'camera')
 
-    def on_color(self, message: Image) -> None:
-        now = time.monotonic()
-        self.hub.mark('color', now)
-        mode = self.decision.mode
-        # 카메라를 쓰는 모드일 때만, camera_rate_hz 까지만 추론한다 (CPU)
-        if mode not in ('fusion', 'camera') or now - self._last_color_processed < 1.0 / self.config.camera_rate_hz:
-            return
-        self._last_color_processed = now
-        frame = self.camera.process(message)
-        if frame is None:
-            return
-        self._camera_frame, self._camera_frame_at = frame, time.monotonic()
-        if mode == 'camera':
-            self._step(camera_detections(frame), self._camera_frame_at)
+    def on_camera_frame(self, frame: CameraFrame, now: float) -> None:
+        if self.decision.mode == 'camera':
+            # 추적은 방금 온 프레임으로만 고치고(다른 카메라의 지난 결과를 두 번 세지 않게), 잠글 사람은 모든 카메라에서 찾는다
+            self._step(camera_detections([frame]), now, camera_detections(self.cameras.fresh_frames(now)))
 
-    def _step(self, detections: List[Detection], now: float) -> None:
+    def _step(self, detections: Sequence[Detection], now: float, lockable: Optional[Sequence[Detection]] = None) -> None:
         base_in_track = self.frames.pose2d(self.config.track_frame, self.config.base_frame)
         if base_in_track is None:
             return
-        inputs = [TrackInput(*base_in_track.apply(d.bx, d.by), d) for d in detections]
+
+        def to_track(found: Sequence[Detection]) -> List[TrackInput]:
+            return [TrackInput(*base_in_track.apply(d.bx, d.by), d, tuple(base_in_track.apply(*foot) for foot in d.feet))
+                    for d in found]
+        inputs = to_track(detections)
         with self._lock:
-            self._inputs, self._inputs_at = inputs, now
+            self._inputs, self._inputs_at = inputs if lockable is None else to_track(lockable), now
             self.tracker.update(inputs, now)
 
     # --- 모드·서비스 ---
 
     def _facts(self, now: float) -> StaticFacts:
-        if self.camera.camera_transform() is not None:
-            self._camera_tf_at = now
         return StaticFacts(
-            color_info=self.camera.color_intrinsics is not None,
-            depth_info=self.camera.depth_intrinsics is not None,
             detector=self.detector.available,
             detector_detail=self.detector.detail or '',
             lidar_tf=now - self._lidar_tf_at <= TF_OK_WINDOW_S,
-            camera_tf=now - self._camera_tf_at <= TF_OK_WINDOW_S)
+            cameras=self.cameras.facts(now))
 
     def evaluate_mode(self) -> None:
         now = time.monotonic()

@@ -9,7 +9,7 @@ from rcl_interfaces.msg import ParameterDescriptor
 from rclpy.node import Node
 
 from tetra_person_follow.camera_people import find_model_files
-from tetra_person_follow.status_report import camera_info_topic_for
+from tetra_person_follow.camera_topics import CameraTopics, camera_topics, parse_color_topics
 from tetra_person_follow.tracker import TrackerParams
 
 
@@ -17,11 +17,9 @@ from tetra_person_follow.tracker import TrackerParams
 class FollowerConfig:
     mode: str
     scan_topic: str
-    color_topic: str
-    color_info_topic: str
-    depth_topic: str
-    depth_info_topic: str
+    cameras: Tuple[CameraTopics, ...]
     base_frame: str
+    floor_frame: str
     track_frame: str
     global_frame: str
     model_files: Optional[Tuple[str, str]]
@@ -48,8 +46,9 @@ def read_config(node: Node) -> FollowerConfig:
         # '-p lock_max_range:=2' 처럼 정수로 와도 받는다
         return float(node.declare_parameter(name, default, number).value)
 
-    color_topic = text('color_topic', '/camera1/color/image_raw')
-    depth_topic = text('depth_topic', '/camera1/depth/image_rect_raw')
+    color_topics = parse_color_topics(text('color_topics', ''))
+    # 이름 규칙이 다른 카메라 한 대를 손으로 시험할 때만 쓴다
+    first = camera_topics(color_topics[0], text('depth_topic', ''), text('color_info_topic', ''), text('depth_info_topic', ''))
     model_files = find_model_files(text('model_dir', ''), os.environ.get('TETRA_PERSON_MODEL_DIR'),
                                    os.path.expanduser('~'), _share_dir())
     tracker = TrackerParams(
@@ -60,11 +59,9 @@ def read_config(node: Node) -> FollowerConfig:
     return FollowerConfig(
         mode=text('mode', 'auto'),
         scan_topic=text('scan_topic', '/scan'),
-        color_topic=color_topic,
-        color_info_topic=text('color_info_topic', '') or camera_info_topic_for(color_topic),
-        depth_topic=depth_topic,
-        depth_info_topic=text('depth_info_topic', '') or camera_info_topic_for(depth_topic),
+        cameras=(first, *(camera_topics(topic) for topic in color_topics[1:])),
         base_frame=text('base_frame', 'base_link'),
+        floor_frame=text('floor_frame', 'base_footprint'),
         track_frame=text('track_frame', 'odom'),
         global_frame=text('global_frame', 'map'),
         model_files=model_files,

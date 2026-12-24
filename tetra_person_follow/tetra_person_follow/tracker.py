@@ -43,6 +43,7 @@ class TrackInput:
     x: float
     y: float
     detection: Detection
+    feet: Tuple[Tuple[float, float], ...] = ()
 
 
 def select_lock_target(inputs: Sequence[TrackInput], params: TrackerParams) -> Tuple[Optional[TrackInput], str]:
@@ -103,6 +104,8 @@ class TrackSnapshot:
     confidence: float
     last_seen: float
     source: str
+    # 마지막으로 본 발 자리 (track 프레임, 0~2 개)
+    feet: Tuple[Tuple[float, float], ...] = ()
 
 
 @dataclass
@@ -115,10 +118,13 @@ class _Track:
     source: str
     appearance: Optional[np.ndarray] = None
     ambiguous_since: Optional[float] = None
+    feet: Tuple[Tuple[float, float], ...] = ()
 
 
 def _measurement_sigma(detection: Detection) -> float:
-    # 라이다는 cm 단위, 카메라 깊이는 1 m 에서도 수 cm~10 cm 흔들린다
+    # 라이다는 cm 단위, 깊이의 발은 수 cm, 상체 깊이는 1 m 에서도 10 cm 남짓 흔들린다
+    if detection.source == 'feet':
+        return 0.08
     return 0.05 if detection.source in ('lidar', 'fusion') else 0.15
 
 
@@ -139,7 +145,8 @@ class PersonTracker:
             return reason
         detection = target.detection
         self._track = _Track(self._next_id, ConstantVelocityKalman(target.x, target.y, _measurement_sigma(detection)),
-                             now, now, detection.confidence, detection.source, detection.appearance)
+                             now, now, detection.confidence, detection.source, detection.appearance,
+                             feet=target.feet)
         self._next_id += 1
         self.state, self.lost_reason = 'locked', None
         return 'locked'
@@ -159,7 +166,8 @@ class PersonTracker:
         if track is None:
             return None
         x, y, vx, vy = (float(value) for value in track.filter.state)
-        return TrackSnapshot(track.track_id, x, y, vx, vy, track.confidence, track.last_seen, track.source)
+        return TrackSnapshot(track.track_id, x, y, vx, vy, track.confidence, track.last_seen, track.source,
+                             track.feet)
 
     def _gated(self, inputs: Sequence[TrackInput], track: _Track, now: float) -> List[Tuple[float, TrackInput]]:
         gate = min(self.params.gate_max, self.params.gate_base + self.params.gate_growth * (now - track.last_seen))
@@ -217,7 +225,7 @@ class PersonTracker:
         track.confidence = 0.7 * track.confidence + 0.3 * detection.confidence
         if not confident:
             return
-        track.last_seen, track.source = now, detection.source
+        track.last_seen, track.source, track.feet = now, detection.source, item.feet
         if detection.appearance is not None:
             track.appearance = detection.appearance if track.appearance is None \
                 else 0.9 * track.appearance + 0.1 * detection.appearance
