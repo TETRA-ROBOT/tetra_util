@@ -40,6 +40,10 @@
      tag_staging_frame 을 odom 으로 두면 staging 을 odom 기준으로 낸다 (map 은 AMCL 보정에 흔들려 태그 축에서 벗어났다, M)
      tag_search_angle 이 0 보다 크면 staging 에서 태그가 안 보일 때 제자리에서 천천히 좌우로 돌며 찾고, 영상 중앙에 맞춘 뒤
      멈춘 채로 확인한다 (src/tag_search.cpp, M). 지나가며 스친 검출은 확인으로 보지 않는다
+     **돌고 서서 보기** (2026-12-25): 어두우면 노출이 길어 도는 동안 영상이 번진다(H 실측: 불 끈 방에서 30 → 16.8 fps). 그래서 시작할 때 한 번, 그 뒤
+     tag_search_look_step(0.175 rad) 돌 때마다 tag_search_look_time(0.8 s, 0 이면 예전처럼 안 섬) 동안 서서 본다. 이미 본 범위로 되돌아갈 때는 서지 않는다 (SearchLook).
+     가운데로 돌리는 중에도 새 검출이 0.4 s 끊기면 서서 다시 본다 (DetectionStall). 한 바퀴 H 약 29 s 라 initial_perception_timeout 이 그보다 길어야 한다.
+     LED 색별 태그 decision_margin(H, 불 끈 방, 카메라-태그 약 0.2 m): 노랑 90, 하늘 89(도킹 기본색), 초록 74, 보라 60, 파랑 35(짐 싣고 이동·도킹 색), 빨강 29. 0.6~0.9 m 에서는 아직 재지 않았다.
    (2026-11-18 부터 M·MH·EDU·SM 모두 켬, 값은 모델 navigation_*.yaml). 접근 중 blind 거리보다 멀리서 놓치면
    lost_tag_reacquire_distance 안에서는 마지막 검출 도크 자세(odom) 쪽으로 계속 몰아 다시 찾고, lost_tag_reacquire_time 안에
    다시 안 보이면 멈춘다 (decideLostTag, src/refined_pose.cpp). lost_tag_continue(관제 관리자 설정 '마커를 놓쳐도 계속 진입', 기본 켬,

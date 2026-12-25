@@ -1,5 +1,7 @@
 // 태그 탐색 계산과 상태 (src/tag_search_plan.cpp). 실제 회전 명령은 tag_search.cpp 가 이 결과를 그대로 낸다
+#include <algorithm>
 #include <cmath>
+#include <vector>
 
 #include "gtest/gtest.h"
 #include "tetra_docking/tag_search_plan.hpp"
@@ -304,4 +306,102 @@ TEST(CanRetryInPlace, RejectsFarOffAxisOrTurnedAway)
   EXPECT_FALSE(tetra_docking::canRetryInPlace({0.95, 0.0, 0.0}, 0.70, kAngle));
   EXPECT_FALSE(tetra_docking::canRetryInPlace({0.75, 0.15, 0.0}, 0.70, kAngle));
   EXPECT_FALSE(tetra_docking::canRetryInPlace({0.75, 0.0, -0.5}, 0.70, kAngle));
+}
+
+namespace
+{
+constexpr double kLookStep = 0.175;
+constexpr double kLookTime = 0.8;
+
+struct LookSweep
+{
+  std::vector<double> looks;  // 서서 본 방향 (시작 방향 기준 rad)
+  double seconds{0.0};
+};
+
+// searchForTag 와 같은 순서로 탐색을 끝까지 돌린다
+LookSweep runLookSweep(double search_angle, double speed)
+{
+  LookSweep result;
+  tetra_docking::SearchLook look;
+  double yaw = 0.0;
+  int step = 0;
+  while (step < kSearchStepCount && result.seconds < 200.0) {
+    const SearchStepCommand command = planSearchStep(yaw, 0.0, step, search_angle, speed);
+    if (!look.looking(result.seconds) && look.due(yaw, command.angular_velocity == 0.0, kLookStep)) {
+      look.begin(yaw, result.seconds, kLookTime);
+      result.looks.push_back(yaw);
+    }
+    if (!look.looking(result.seconds)) {
+      yaw += command.angular_velocity * kControlPeriod;
+      step = command.next_step;
+    }
+    result.seconds += kControlPeriod;
+  }
+  return result;
+}
+}  // namespace
+
+// 모델마다 (각도, 속도, initial_perception_timeout): 서서 보는 시간을 더해도 탐색이 시간 안에 끝난다
+TEST(SearchLook, SweepWithLooksFinishesInsideThePerceptionTimeoutOfEveryModel)
+{
+  const double models[][3] = {{0.6, 0.1, 45.0}, {0.35, 0.05, 55.0}, {0.5, 0.05, 50.0}};
+  for (const auto & model : models) {
+    EXPECT_LT(runLookSweep(model[0], model[1]).seconds, model[2] - 2.0) << "angle " << model[0];
+  }
+}
+
+TEST(SearchLook, LooksFirstThenEveryStepAndNotAgainOnTheWayBack)
+{
+  const LookSweep sweep = runLookSweep(0.6, 0.1);
+  ASSERT_EQ(sweep.looks.size(), 7u);
+  EXPECT_DOUBLE_EQ(sweep.looks[0], 0.0);
+  std::vector<double> sorted = sweep.looks;
+  std::sort(sorted.begin(), sorted.end());
+  for (size_t i = 1; i < sorted.size(); ++i) {
+    EXPECT_GT(sorted[i] - sorted[i - 1], kLookStep * 0.45);
+    EXPECT_LT(sorted[i] - sorted[i - 1], kLookStep + 0.02);
+  }
+}
+
+TEST(SearchLook, LooksAtTheTurnPointWhenItIsWellPastTheLastLook)
+{
+  tetra_docking::SearchLook look;
+  look.begin(0.0, 0.0, kLookTime);
+  EXPECT_FALSE(look.due(0.1, false, kLookStep));
+  EXPECT_TRUE(look.due(0.1, true, kLookStep));
+  EXPECT_FALSE(look.due(0.05, true, kLookStep));
+}
+
+TEST(SearchLook, StandsForTheLookTimeAndResetForgets)
+{
+  tetra_docking::SearchLook look;
+  look.begin(0.0, 10.0, kLookTime);
+  EXPECT_TRUE(look.looking(10.7));
+  EXPECT_FALSE(look.looking(10.9));
+  look.reset();
+  EXPECT_FALSE(look.looking(10.1));
+  EXPECT_TRUE(look.due(0.0, false, kLookStep));
+}
+
+TEST(DetectionStall, CountsTimeSinceTheLastNewDetectionNotItsAge)
+{
+  tetra_docking::DetectionStall stall;
+  EXPECT_FALSE(stall.stalled(1, 100.0, 0.4));
+  EXPECT_FALSE(stall.stalled(1, 100.3, 0.4));
+  EXPECT_TRUE(stall.stalled(1, 100.5, 0.4));
+  EXPECT_FALSE(stall.stalled(2, 100.6, 0.4));
+}
+
+// 가운데 맞추기만 하다 놓치면 기준 방향을 아직 안 잡은 것이다. 예전에는 active 만 봐 0 rad 을 기준으로 돌았다
+TEST(TagSearchState, CenteringAloneDoesNotCountAsAStartedSweep)
+{
+  TagSearchState state;
+  state.reset();
+  state.markActive();
+  EXPECT_FALSE(state.sweepStarted());
+  state.beginSweep(1.0);
+  EXPECT_TRUE(state.sweepStarted());
+  state.reset();
+  EXPECT_FALSE(state.sweepStarted());
 }

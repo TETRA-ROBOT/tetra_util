@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <optional>
 
 namespace tetra_docking
@@ -11,6 +12,10 @@ constexpr int kSearchStepCount = 3;
 constexpr double kSearchAngleTolerance = 0.02;
 // 태그가 영상 중앙에서 이만큼(카메라 x/z, 약 4.5도) 안에 와야 확인한다. 시야 끝에서 접근을 시작하면 바로 다시 놓친다
 constexpr double kCenteredBearing = 0.08;
+// 도는 끝(+각도·-각도)에서는 마지막으로 서서 본 방향에서 간격의 이 비율만 지나도 한 번 더 선다. 조금만 지났으면 그 화면에 이미 들어 있다
+constexpr double kLookTurnPointRatio = 0.5;
+// 가운데로 돌리는 동안 새 검출이 이만큼(s) 끊기면 서서 다시 본다. 카메라 주기(어두우면 약 16 Hz)보다 넉넉하다
+constexpr double kCenteringStallSeconds = 0.4;
 
 struct SearchStepCommand
 {
@@ -110,6 +115,47 @@ struct ApproachLineOffset
 bool canRetryInPlace(const ApproachLineOffset & offset, double staging_distance, double heading_limit);
 
 /**
+ * 탐색 중 돌다가 서서 보는 때를 정한다. 어두우면 노출이 길어 도는 동안 영상이 번져 태그를 지나친다 (사용자 2026-12-25).
+ * 이미 서서 본 범위로 되돌아가는 동안은 서지 않는다: 같은 곳을 두 번 보느라 initial_perception_timeout 을 쓰지 않게
+ */
+class SearchLook
+{
+public:
+  void reset();
+
+  /**
+   * 지금 서서 봐야 하는가
+   * @param offset 탐색 시작 방향에서 돈 각도 (rad)
+   * @param at_turn_point 이번 단계의 목표 각도에 닿았는가
+   * @param look_step 서서 보는 간격 (rad)
+   */
+  bool due(double offset, bool at_turn_point, double look_step) const;
+
+  /** 서서 보기를 시작한다. 시각은 뒤로 가지 않는 시계의 초 */
+  void begin(double offset, double now, double look_time);
+
+  /** 아직 서서 보는 중인가 */
+  bool looking(double now) const {return now < until_;}
+
+private:
+  bool looked_{false};
+  double min_offset_{0.0};
+  double max_offset_{0.0};
+  double until_{0.0};
+};
+
+/** 새 검출이 끊겼는지 본다. 검출 시각이 아니라 받은 뒤 지난 시간으로 재 카메라·검출 지연이 길어도 끊긴 것으로 보지 않는다 */
+class DetectionStall
+{
+public:
+  bool stalled(int64_t detection_stamp_ns, double now, double limit);
+
+private:
+  int64_t stamp_ns_{-1};
+  double changed_at_{0.0};
+};
+
+/**
  * 도킹 한 번 동안의 태그 탐색 상태. 도킹 액션 스레드에서만 읽고 쓴다
  */
 class TagSearchState
@@ -141,6 +187,8 @@ public:
 
   bool seen() const {return seen_;}
   bool active() const {return active_;}
+  /** 좌우 탐색의 기준 방향을 잡았는가. 가운데 맞추기만 한 상태(active)와 구분한다 */
+  bool sweepStarted() const {return sweep_started_;}
   int step() const {return step_;}
   double originYaw() const {return origin_yaw_;}
   /** 좌우를 다 돌아봤다 (더 돌지 않는다) */
@@ -150,6 +198,7 @@ private:
   // 도킹을 시작하기 전(getStagingPose 가 reset 하기 전)에는 탐색하지 않게 '봤다'로 둔다
   bool seen_{true};
   bool active_{false};
+  bool sweep_started_{false};
   int step_{0};
   double origin_yaw_{0.0};
 };

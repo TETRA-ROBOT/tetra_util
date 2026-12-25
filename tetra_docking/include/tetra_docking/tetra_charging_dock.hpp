@@ -269,11 +269,16 @@ protected:
   void configureTagSearch(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name);
   void resetTagSearch();
   bool searchForTag();
+  bool standToLook(double offset, bool at_turn_point);
   bool confirmTagSeen(const std::string & frame, const std::string & tag_frame);
   bool centerOnTag();
   rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr search_cmd_pub_;
   double tag_search_angle_{0.0};
   double tag_search_speed_{0.05};
+  double tag_search_look_step_{0.175};
+  double tag_search_look_time_{0.8};
+  SearchLook search_look_;
+  DetectionStall centering_stall_;
   TagSearchState tag_search_;
 
   // 도크 yaw 고정 (staging_yaw_lock.cpp)

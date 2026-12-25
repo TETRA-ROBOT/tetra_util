@@ -5,7 +5,10 @@
 #include "tetra_docking/tetra_charging_dock.hpp"
 #include "nav2_util/node_utils.hpp"
 
+#include <chrono>
 #include <cmath>
+
+#include "angles/angles.h"
 
 namespace tetra_docking
 {
@@ -14,6 +17,11 @@ namespace
 {
 // 탐색 중 돈 각도는 odom 에서 잰다. map 은 AMCL 이 보정할 때마다 방향이 튀어 기준 방향에서 얼마나 돌았는지 잴 수 없다
 const char kSearchYawFrame[] = "odom";
+
+double steadySeconds()
+{
+  return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 }  // namespace
 
 void TetraChargingDock::configureTagSearch(
@@ -25,6 +33,11 @@ void TetraChargingDock::configureTagSearch(
   nav2_util::declare_parameter_if_not_declared(node, name + ".tag_search_speed", rclcpp::ParameterValue(0.05));
   node->get_parameter(name + ".tag_search_angle", tag_search_angle_);
   node->get_parameter(name + ".tag_search_speed", tag_search_speed_);
+  // 이 각도만큼 돌 때마다 서서 이 시간 동안 본다 (SearchLook). look_time 0 이면 예전처럼 서지 않고 돈다
+  nav2_util::declare_parameter_if_not_declared(node, name + ".tag_search_look_step", rclcpp::ParameterValue(0.175));
+  nav2_util::declare_parameter_if_not_declared(node, name + ".tag_search_look_time", rclcpp::ParameterValue(0.8));
+  node->get_parameter(name + ".tag_search_look_step", tag_search_look_step_);
+  node->get_parameter(name + ".tag_search_look_time", tag_search_look_time_);
   if (tag_search_angle_ > 0.0) {
     // 도킹 서버와 같은 노드라 cmd_vel 리매핑(cmd_vel_nav2)을 그대로 따른다. lifecycle 활성화와 무관하게 쓰려고 일반 publisher 로 만든다
     search_cmd_pub_ = rclcpp::create_publisher<geometry_msgs::msg::Twist>(
@@ -35,6 +48,7 @@ void TetraChargingDock::configureTagSearch(
 void TetraChargingDock::resetTagSearch()
 {
   tag_search_.reset();
+  search_look_.reset();
 }
 
 // 태그를 본 적 없는 초기 인식 중에만 부른다. true 면 이번 주기에 회전 명령을 냈다
@@ -51,12 +65,16 @@ bool TetraChargingDock::searchForTag()
     RCLCPP_WARN_THROTTLE(node_->get_logger(), *node_->get_clock(), 1000, "Tag search skipped: %s", ex.what());
     return false;
   }
-  if (!tag_search_.active()) {
+  // 가운데 맞추기만 하다 놓친 경우(active)도 여기서 기준을 잡는다. 예전에는 기준 방향 없이(0 또는 지난 도킹 값) 돌았다
+  if (!tag_search_.sweepStarted()) {
     tag_search_.beginSweep(yaw);
     RCLCPP_INFO(node_->get_logger(), "Dock tag not in view, searching +-%.0f deg", tag_search_angle_ * 180.0 / M_PI);
   }
   const SearchStepCommand command = planSearchStep(
     yaw, tag_search_.originYaw(), tag_search_.step(), tag_search_angle_, tag_search_speed_);
+  if (standToLook(angles::shortest_angular_distance(tag_search_.originYaw(), yaw), command.angular_velocity == 0.0)) {
+    return true;
+  }
   tag_search_.advanceTo(command.next_step);
   geometry_msgs::msg::Twist cmd;
   cmd.angular.z = command.angular_velocity;
@@ -64,6 +82,23 @@ bool TetraChargingDock::searchForTag()
   if (command.angular_velocity == 0.0 && tag_search_.sweepFinished()) {
     RCLCPP_WARN(node_->get_logger(), "Dock tag not found while searching");
   }
+  return true;
+}
+
+// 탐색 중 서서 보는 주기면 0 속도를 내고 true. 서 있는 동안 태그가 잡히면 refineFromTagDetection 이 가운데 맞추기·확인으로 넘어간다
+bool TetraChargingDock::standToLook(double offset, bool at_turn_point)
+{
+  if (tag_search_look_time_ <= 0.0) {
+    return false;
+  }
+  const double now = steadySeconds();
+  if (!search_look_.looking(now)) {
+    if (!search_look_.due(offset, at_turn_point, tag_search_look_step_)) {
+      return false;
+    }
+    search_look_.begin(offset, now, tag_search_look_time_);
+  }
+  search_cmd_pub_->publish(geometry_msgs::msg::Twist());
   return true;
 }
 
@@ -106,7 +141,10 @@ bool TetraChargingDock::centerOnTag()
     return false;
   }
   geometry_msgs::msg::Twist cmd;
-  cmd.angular.z = *angular_velocity;
+  // 돌면서 태그가 번져 안 잡히면 지난 자세만 믿고 계속 돌지 않고 서서 다시 본다
+  const bool stalled = centering_stall_.stalled(
+    rclcpp::Time(detected_dock_pose_.header.stamp).nanoseconds(), steadySeconds(), kCenteringStallSeconds);
+  cmd.angular.z = stalled ? 0.0 : *angular_velocity;
   tag_search_.markActive();
   search_cmd_pub_->publish(cmd);
   return true;

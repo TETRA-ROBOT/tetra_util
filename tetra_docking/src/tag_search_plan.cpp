@@ -1,6 +1,7 @@
 // 태그 탐색의 계산과 상태 (ROS 없이 테스트한다: test/test_tag_search_plan.cpp). 로봇에 명령을 내는 쪽은 tag_search.cpp
 #include "tetra_docking/tag_search_plan.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 #include "angles/angles.h"
@@ -35,10 +36,42 @@ std::optional<double> centeringVelocity(double tag_x, double tag_forward, double
   return -std::copysign(search_speed, bearing);
 }
 
+void SearchLook::reset()
+{
+  *this = SearchLook();
+}
+
+bool SearchLook::due(double offset, bool at_turn_point, double look_step) const
+{
+  if (!looked_) {
+    return true;
+  }
+  const double beyond = std::max(offset - max_offset_, min_offset_ - offset);
+  return beyond >= (at_turn_point ? look_step * kLookTurnPointRatio : look_step);
+}
+
+void SearchLook::begin(double offset, double now, double look_time)
+{
+  min_offset_ = looked_ ? std::min(min_offset_, offset) : offset;
+  max_offset_ = looked_ ? std::max(max_offset_, offset) : offset;
+  looked_ = true;
+  until_ = now + look_time;
+}
+
+bool DetectionStall::stalled(int64_t detection_stamp_ns, double now, double limit)
+{
+  if (detection_stamp_ns != stamp_ns_) {
+    stamp_ns_ = detection_stamp_ns;
+    changed_at_ = now;
+  }
+  return now - changed_at_ > limit;
+}
+
 void TagSearchState::reset()
 {
   seen_ = false;
   active_ = false;
+  sweep_started_ = false;
   step_ = 0;
 }
 
@@ -51,6 +84,7 @@ void TagSearchState::markSeen()
 void TagSearchState::beginSweep(double origin_yaw)
 {
   active_ = true;
+  sweep_started_ = true;
   origin_yaw_ = origin_yaw;
 }
 
