@@ -64,6 +64,7 @@ void TetraChargingDock::noteFirstContact()
     return;
   }
   reseat_refine_ns_ = refine_ns;
+  contact_memory_.note(node_->now().nanoseconds());
   reseat_moving_ = false;
   reseat_logged_ = false;
   reseat_last_step_ns_ = 0;
@@ -77,6 +78,14 @@ void TetraChargingDock::stopReseat(const char * why)
   publishSettleSpeed(0.0);
   reseat_moving_ = false;
   RCLCPP_INFO(node_->get_logger(), "Contact re-seat stopped: %s", why);
+}
+
+// isCharging 맨 앞에서 부른다: 새 도킹이면 지난 도킹의 첫 접점 자리를 잊는다 (까닭은 contact_memory.hpp)
+void TetraChargingDock::forgetLastDockingContact()
+{
+  if (contact_memory_.isStale(node_->now().nanoseconds())) {
+    resetContactReseat();
+  }
 }
 
 // isCharging 마다 한 걸음. 접점이 있으면 서고, 없으면 처음 접점 자리에서 reseat_max_ 까지 천천히 들어간다

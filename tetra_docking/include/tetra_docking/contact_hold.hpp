@@ -43,6 +43,7 @@ public:
    */
   bool step(double t, bool contact)
   {
+    dropped_after_ = -1.0;
     if (last_step_ >= 0.0 && t - last_step_ > params_.abandon) {
       reset();
     }
@@ -55,6 +56,7 @@ public:
       return t - since_ >= params_.hold;
     }
     if (since_ >= 0.0 && t - last_contact_ > params_.contact_loss) {
+      dropped_after_ = held();
       since_ = -1.0;
     }
     return false;
@@ -64,12 +66,15 @@ public:
   bool counting() const { return since_ >= 0.0; }
   /** 지금까지 이어진 시간 (s) */
   double held() const { return since_ < 0.0 ? 0.0 : last_contact_ - since_; }
+  /** 방금 step 에서 접점이 끊겼으면 그때까지 이어진 시간 (s), 아니면 음수. 지난 도킹의 기억을 지운 것은 끊김이 아니다 */
+  double droppedAfter() const { return dropped_after_; }
 
 private:
   ContactHoldParams params_;
   double since_{-1.0};
   double last_contact_{-1.0};
   double last_step_{-1.0};
+  double dropped_after_{-1.0};
 };
 
 /**

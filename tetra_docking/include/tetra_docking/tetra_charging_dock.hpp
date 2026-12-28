@@ -37,6 +37,7 @@
 #include "tetra_docking/bumper_contact_tracker.hpp"
 #include "tetra_docking/contact_settle.hpp"
 #include "tetra_docking/contact_hold.hpp"
+#include "tetra_docking/contact_memory.hpp"
 #include "tetra_docking/undock_distance.hpp"
 
 namespace tetra_docking
@@ -233,6 +234,8 @@ protected:
   void configureContactReseat(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name);
   void resetContactReseat();
   void noteFirstContact();
+  void forgetLastDockingContact();
+  ContactMemory contact_memory_;
   void reseatAfterContactLoss();
   void stopReseat(const char * why);
   bool contact_reseat_{true};

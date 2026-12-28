@@ -208,6 +208,7 @@ bool TetraChargingDock::isCharging()
 {
   // waitForCharge 가 부른다. 접근에서 이어진 호출이면 재시도 판단 시각을 늘린다 (접점 기다림이 1 초보다 길다)
   noteApproachActivity(false);
+  forgetLastDockingContact();
   // 접점 뒤 범퍼가 눌려 있으면 풀릴 때까지 물러나고, 그동안은 충전으로 보지 않는다 (contact_settle.cpp)
   if (settleAfterContact()) {
     return false;

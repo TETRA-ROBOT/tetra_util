@@ -163,6 +163,8 @@ if(BUILD_TESTING)
   target_compile_definitions(test_backward_fix_version PRIVATE OPENNAV_DOCKING_VERSION="${opennav_docking_VERSION}")
   # 접점이 정한 시간 동안 이어져야 충전으로 보기 (헤더만)
   ament_add_gtest(test_contact_hold test/test_contact_hold.cpp)
+  # 새 도킹에서 지난 접점 기억 지우기
+  ament_add_gtest(test_contact_memory test/test_contact_memory.cpp)
   # 언도킹을 도킹 준비 지점까지 늘리기 (헤더만)
   ament_add_gtest(test_undock_extension test/test_undock_extension.cpp)
   ament_add_gtest(test_axis_follow test/test_axis_follow.cpp src/pocket_detection.cpp)

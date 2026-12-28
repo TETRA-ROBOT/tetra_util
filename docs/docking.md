@@ -59,7 +59,9 @@
    접점은 contact_hold_time(M YAML 4 s, 코드 기본 0 = 끔, 다른 모델은 실기 확인 전이라 끔) 동안 이어져야 성공이다 (src/contact_hold.cpp, 계산 include/tetra_docking/contact_hold.hpp·test/test_contact_hold.cpp).
    실기 M 2026-12-28 12:13: 접점이 한 번 잡히자 바로 성공으로 끝나 약 2 s 뒤 끊겼을 때 다시 앉히기가 돌 기회가 없었다. 0.1 s 안의 튐은 이어 세고, 끊기면 처음부터 센다.
    그래서 M wait_charge_timeout 을 12 s 로 늘렸다. contact_hold_time 이 그보다 길면 플러그인이 (timeout - 1 s)로 줄이고 경고한다.
-   **두 동작 모두 실기에서 돌려 보지 않았다.**
+   첫 접점 자리의 기억은 isCharging 이 1 s 넘게 안 불리면 지운다(include/tetra_docking/contact_memory.hpp). 예전에는 새 도킹 시작 때 지난 기억이 남아
+   충전기 앞에서 다시 앉히기 명령(0.015 m/s)이 한 번 나갔다 (실기 M 2026-12-28 14:25·14:27·14:28).
+   접점 유지는 실기 M 에서 확인했다 (2026-12-28, 도킹 4번 모두 4.0 s 뒤 성공). **접점이 끊긴 뒤 다시 앉히기는 실기에서 돌려 보지 않았다.**
    그래도 실패하면 docking_server max_retries(YAML 1, 관제 '도킹 재시도 횟수'가 충전 목표마다 0~5 로 넣음)로 staging 부터 다시
    push_until_contact(관제 '충전 신호가 올 때까지 밀어 넣기', 기본 켬, src/approach_options.cpp): 접근 중에는 자세가 도크 자세에 닿아도
    isDocked 를 거짓으로 둬 도킹 서버가 v_linear_min 으로 계속 민다. 접점·도크 자세를 push_until_contact_max(0.10 m) 넘게 지남·도크 축 옆 0.1 m 밖·

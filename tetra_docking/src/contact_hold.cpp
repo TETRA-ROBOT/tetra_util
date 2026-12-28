@@ -38,17 +38,15 @@ void TetraChargingDock::configureContactHold(
 // isCharging 마다. @returns 접점이 정한 시간만큼 이어졌으면 true
 bool TetraChargingDock::isContactHeld()
 {
-  const bool was_counting = contact_hold_.counting();
-  const double held_before = contact_hold_.held();
   const bool held = contact_hold_.step(
     static_cast<double>(node_->now().nanoseconds()) / 1e9, current_docking_status_ >= contact_status_val_);
   if (contact_hold_.params().hold > 0.0) {
     if (held) {
       RCLCPP_INFO(node_->get_logger(), "Charging contact held for %.1f s", contact_hold_.held());
-    } else if (was_counting && !contact_hold_.counting()) {
+    } else if (contact_hold_.droppedAfter() >= 0.0) {
       RCLCPP_WARN(
         node_->get_logger(), "Charging contact dropped after %.1f s (needs %.1f s), docking is not finished yet",
-        held_before, contact_hold_.params().hold);
+        contact_hold_.droppedAfter(), contact_hold_.params().hold);
     }
   }
   return held;

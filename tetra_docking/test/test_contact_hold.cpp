@@ -67,6 +67,27 @@ TEST(ContactHold, NewDockingStartsOver)
   EXPECT_NEAR(feed(hold, 60.02, 66.0, true), 64.0, kStep + 1e-6);
 }
 
+// 끊김 경고는 이 도킹에서 끊겼을 때만 낸다. 새 도킹의 첫 호출이 지난 도킹 시간을 지우는 것은 끊김이 아니다 (실기 M 2026-12-28 14:25)
+TEST(ContactHold, ReportsOnlyDropsOfThisDocking)
+{
+  ContactHold hold = fourSeconds();
+  feed(hold, 0.0, 2.0, true);
+  double dropped = -1.0;
+  for (double t = 2.0; t < 3.0; t += kStep) {
+    hold.step(t, false);
+    if (hold.droppedAfter() >= 0.0) {
+      EXPECT_LT(dropped, 0.0) << "한 번만 알린다";
+      dropped = hold.droppedAfter();
+    }
+  }
+  EXPECT_NEAR(dropped, 2.0, 2 * kStep);
+
+  feed(hold, 3.0, 8.0, true);
+  hold.step(60.0, false);
+  EXPECT_LT(hold.droppedAfter(), 0.0);
+  EXPECT_FALSE(hold.counting());
+}
+
 TEST(ContactHold, ZeroHoldAcceptsAtOnce)
 {
   ContactHold hold;
