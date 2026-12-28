@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import math
 import threading
+from collections import deque
 
 import numpy as np
 import rclpy
@@ -19,7 +20,6 @@ from geometry_msgs.msg import Point, PoseWithCovarianceStamped, Quaternion, Vect
 from lifecycle_msgs.msg import State
 from lifecycle_msgs.srv import GetState
 from nav_msgs.msg import OccupancyGrid, Odometry
-from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from rclpy.time import Time
@@ -33,9 +33,13 @@ from .restore_check import RestoreCheckConfig
 from .restore_verifier import RestoreVerifier, ScanSample
 from .scan_matcher import (MapMatcher, Pose2D, SearchResult, SearchWindow, base_pose_from_sensor,
                            scan_to_points)
+from .scan_picker import SkipWatch, pick_scan
 from .search_worker import SearchWorker
 
 NOMOTION_UPDATES = 3
+# 15 Hz 라이다로 약 0.7 초. 바쁠 때 odom TF 는 0.34 초까지 늦었다 (실기 M)
+RECENT_SCANS = 10
+SKIP_WARN_S = 10.0
 
 
 def _pose_from_parts(t: Vector3 | Point, q: Quaternion) -> Pose2D:
@@ -59,13 +63,14 @@ class Relocalizer(Node):
         self._worker: SearchWorker[tuple[Decision, SearchResult]] = SearchWorker(
             lambda error: self.get_logger().error(f'위치 찾기 실패: {error!r}'))
         self._matcher: MapMatcher | None = None
-        self._scan: LaserScan | None = None
+        self._recent_scans: deque[LaserScan] = deque(maxlen=RECENT_SCANS)
+        self._skip_watch = SkipWatch(SKIP_WARN_S)
         self._odom: Odometry | None = None
         self._pending_nomotion = 0
         self._amcl_active = False
         self._own_initial_pose: Pose2D | None = None
         self._tf_buffer = Buffer()
-        self._tf_listener = TransformListener(self._tf_buffer, self, spin_thread=True)
+        self._tf_listener = TransformListener(self._tf_buffer, self)
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
         self.create_subscription(OccupancyGrid, self._param('map_topic'), self._on_map, latched)
@@ -122,7 +127,7 @@ class Relocalizer(Node):
         self.get_logger().info(f'지도를 받았습니다 ({info.width}x{info.height}, {info.resolution:.3f} m)')
 
     def _on_scan(self, scan: LaserScan) -> None:
-        self._scan = scan
+        self._recent_scans.append(scan)
 
     def _on_odom(self, odom: Odometry) -> None:
         self._odom = odom
@@ -163,23 +168,38 @@ class Relocalizer(Node):
         return abs(twist.linear.x) > self._param('max_linear_speed') or abs(twist.angular.z) > self._param('max_angular_speed')
 
     def _lookup(self, target: str, source: str, stamp: Time) -> Pose2D | None:
+        # 기다리지 않는다: /tf 콜백도 이 실행기에서 돌아 기다리는 동안에는 들어오지 않는다 (scan_picker.py)
         try:
-            transform = self._tf_buffer.lookup_transform(target, source, stamp, Duration(seconds=0.2)).transform
+            transform = self._tf_buffer.lookup_transform(target, source, stamp).transform
             return _pose_from_parts(transform.translation, transform.rotation)
         except TransformException:
             return None
 
-    def _check(self) -> None:
-        scan = self._scan
-        if not self._amcl_active or self._matcher is None or scan is None or self._moving_too_fast():
-            return
-        stamp = Time.from_msg(scan.header.stamp)
-        if (self.get_clock().now() - stamp).nanoseconds * 1e-9 > self._param('scan_max_age'):
-            return
-        sensor = self._lookup(self._param('global_frame'), scan.header.frame_id, stamp)
+    def _place_recent_scan(self) -> tuple[LaserScan, Pose2D, Pose2D] | None:
+        """:return: 쓸 스캔, 지도에서 본 센서 자세, 로봇에서 본 센서 자세"""
+        picked = pick_scan(reversed(self._recent_scans),
+                           lambda scan: self._now() - Time.from_msg(scan.header.stamp).nanoseconds * 1e-9,
+                           self._param('scan_max_age'),
+                           lambda scan: self._lookup(self._param('global_frame'), scan.header.frame_id,
+                                                     Time.from_msg(scan.header.stamp)))
+        if picked is None:
+            return None
+        scan, sensor = picked
         mount = self._lookup(self._param('base_frame'), scan.header.frame_id, Time())
-        if sensor is None or mount is None:
+        return None if mount is None else (scan, sensor, mount)
+
+    def _check(self) -> None:
+        if not self._amcl_active or self._matcher is None or self._moving_too_fast():
+            self._skip_watch.reset()
             return
+        placed = self._place_recent_scan()
+        if placed is None:
+            if self._skip_watch.skipped(self._now()):
+                self.get_logger().warn(f'{SKIP_WARN_S:.0f}초 동안 위치를 점검하지 못했습니다: 새 스캔이 없거나 스캔 시각의 TF'
+                                       f"({self._param('global_frame')} → 라이다)가 없습니다")
+            return
+        self._skip_watch.reset()
+        scan, sensor, mount = placed
         points = scan_to_points(np.asarray(scan.ranges, dtype=float), scan.angle_min, scan.angle_increment,
                                 max(scan.range_min, 0.05), min(scan.range_max, self._param('max_range')),
                                 self._param('max_points'))

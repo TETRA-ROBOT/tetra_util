@@ -27,6 +27,8 @@ AMCL 의 무작위 파티클 주입(`recovery_alpha_fast/slow`)은 사람이 지
 - 빨리 돌거나 달릴 때(`max_angular_speed` 0.4 rad/s, `max_linear_speed` 0.8 m/s)는 스캔이 휘므로 재지 않는다.
 - `apply:=false` 면 찾기만 하고 바로잡지 않는다 (현장 시험용).
 
+점검에는 최근 스캔 10개 가운데 그 시각의 TF 가 이미 와 있는 가장 새것을 쓴다 (`scan_picker.py`). 10초 동안 쓸 스캔이 없으면 경고 로그를 한 번 남긴다.
+
 ## 재시작 뒤 위치 확인 (`restore_check.py`, `restore_verifier.py`)
 
 관제가 되살린 위치를 AMCL 에 넘긴 뒤 `~/verify_request` 로 부탁하면 한 번 확인하고 `~/verify_result` 로 답한다 (JSON, 모양은 `restore_verifier.py`).
