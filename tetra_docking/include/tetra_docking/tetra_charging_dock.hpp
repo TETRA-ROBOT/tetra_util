@@ -36,6 +36,7 @@
 #include "tetra_docking/line_dock_tracker.hpp"
 #include "tetra_docking/bumper_contact_tracker.hpp"
 #include "tetra_docking/contact_settle.hpp"
+#include "tetra_docking/contact_hold.hpp"
 #include "tetra_docking/undock_distance.hpp"
 
 namespace tetra_docking
@@ -223,6 +224,11 @@ protected:
   // 물러나는 동안 접점 콜백(contact_stop.cpp)이 0 을 내 명령을 덮지 않게 한다
   std::atomic<bool> settle_active_{false};
 
+  // 접점이 정한 시간 동안 이어져야 도킹 성공으로 끝내기 (contact_hold.cpp, 계산은 contact_hold.hpp)
+  void configureContactHold(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name);
+  bool isContactHeld();
+  ContactHold contact_hold_;
+
   // 접점이 붙었다 끊기면 천천히 다시 앉히기 (contact_reseat.cpp)
   void configureContactReseat(const rclcpp_lifecycle::LifecycleNode::SharedPtr & node, const std::string & name);
   void resetContactReseat();
@@ -233,7 +239,7 @@ protected:
   double reseat_speed_{0.015};
   double reseat_max_{0.03};
   double reseat_sign_{1.0};
-  // Jazzy 1.3.10 후진 도킹 제어 목표·언도킹 staging 보정 (backward_projection.hpp). 서버 dock_backwards 이고 <plugin>.jazzy_backward_fix 이면 켬
+  // Jazzy 1.3.10 후진 도킹 제어 목표·언도킹 staging 보정 (backward_projection.hpp). 서버 dock_backwards 이고 설치된 판이 1.3.12 앞이거나 <plugin>.jazzy_backward_fix 가 true 면 켬
   bool jazzy_backward_fix_{false};
   int64_t reseat_refine_ns_{0};
   int64_t reseat_last_step_ns_{0};

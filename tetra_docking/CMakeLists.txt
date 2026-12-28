@@ -23,6 +23,8 @@ find_package(apriltag_msgs REQUIRED)
 find_package(interfaces REQUIRED)
 find_package(angles REQUIRED)
 find_package(nav2_costmap_2d REQUIRED)
+find_package(ament_index_cpp REQUIRED)
+find_package(rcl_interfaces REQUIRED)
 
 set(dependencies
   rclcpp
@@ -42,6 +44,8 @@ set(dependencies
   interfaces
   angles
   nav2_costmap_2d
+  ament_index_cpp
+  rcl_interfaces
 )
 
 include_directories(
@@ -87,6 +91,8 @@ add_library(tetra_docking_plugins SHARED
   src/contact_settle.cpp
   src/contact_settle_plan.cpp
   src/contact_reseat.cpp
+  src/contact_hold.cpp
+  src/backward_fix_option.cpp
   src/lost_tag_recover.cpp
   src/lift_bumper.cpp
   src/lift_pocket_align.cpp
@@ -151,6 +157,12 @@ if(BUILD_TESTING)
   # 마커 작업대 도킹의 뒤 벽 방향 (AMCL 대신 벽으로 도크 축 방향)
   ament_add_gtest(test_heading_priority test/test_heading_priority.cpp)
   ament_add_gtest(test_backward_projection test/test_backward_projection.cpp)
+  # 설치된 opennav_docking 판으로 후진 도킹 보정을 정하기 (실제 노드 파라미터까지)
+  ament_add_gtest(test_backward_fix_version test/test_backward_fix_version.cpp src/backward_fix_option.cpp)
+  ament_target_dependencies(test_backward_fix_version rclcpp rclcpp_lifecycle ament_index_cpp rcl_interfaces)
+  target_compile_definitions(test_backward_fix_version PRIVATE OPENNAV_DOCKING_VERSION="${opennav_docking_VERSION}")
+  # 접점이 정한 시간 동안 이어져야 충전으로 보기 (헤더만)
+  ament_add_gtest(test_contact_hold test/test_contact_hold.cpp)
   # 언도킹을 도킹 준비 지점까지 늘리기 (헤더만)
   ament_add_gtest(test_undock_extension test/test_undock_extension.cpp)
   ament_add_gtest(test_axis_follow test/test_axis_follow.cpp src/pocket_detection.cpp)

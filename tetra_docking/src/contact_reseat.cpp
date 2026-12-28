@@ -15,6 +15,7 @@
 #include <cmath>
 
 #include "nav2_util/node_utils.hpp"
+#include "tetra_docking/backward_fix_option.hpp"
 
 namespace tetra_docking
 {
@@ -41,10 +42,8 @@ void TetraChargingDock::configureContactReseat(
     node->get_parameter("dock_backwards", backwards);
   }
   reseat_sign_ = backwards ? -1.0 : 1.0;
-  // Nav2 를 후진 도킹을 고친 판(main)으로 올리면 끈다 (backward_projection.hpp)
-  nav2_util::declare_parameter_if_not_declared(
-    node, name + ".jazzy_backward_fix", rclcpp::ParameterValue(true));
-  jazzy_backward_fix_ = backwards && node->get_parameter(name + ".jazzy_backward_fix").as_bool();
+  // Nav2 를 후진 도킹을 고친 판으로 올리면 꺼져야 한다 (backward_projection.hpp). YAML 에 적지 않으면 설치된 판을 보고 정한다
+  jazzy_backward_fix_ = backwards && resolveBackwardFix(node, name + ".jazzy_backward_fix");
 }
 
 void TetraChargingDock::resetContactReseat()

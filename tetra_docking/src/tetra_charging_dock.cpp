@@ -122,6 +122,7 @@ void TetraChargingDock::configure(
   bumper_contact_.configure(node, name, tf, base_frame_id_);
   configureContactSettle(node, name);
   configureContactReseat(node, name);
+  configureContactHold(node, name);
 
   RCLCPP_INFO(
     node_->get_logger(),
@@ -215,9 +216,11 @@ bool TetraChargingDock::isCharging()
   if (charge_requires_contact_) {
     reseatAfterContactLoss();
   }
+  // 접점이 잠깐 붙은 것만으로 끝내지 않는다. 정한 시간 동안 이어져야 충전이다 (contact_hold.cpp)
+  const bool contact_held = isContactHeld();
   if (current_docking_status_ >= contact_status_val_) {
     stopOnContact();
-    return true;
+    return contact_held;
   }
   // 범퍼 접촉 도크는 충전 신호를 기다리지 않는다 (신호가 없어 wait_charge_timeout 뒤 906 이 된다)
   if (bumper_contact_.enabled() && bumper_contact_.evaluate() == BumperContactDecision::kDocked) {

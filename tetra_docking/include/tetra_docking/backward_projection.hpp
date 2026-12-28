@@ -11,6 +11,7 @@
 // staging_x_offset(음수)이 충전기 안쪽으로 가고 방향도 반대가 된다 (Gazebo M: 제자리에서 천천히 돌다 언도킹 시간 초과).
 // Nav2 main 은 넘기기 전에 yaw 를 pi 뒤집는다 (undockRobot "Make sure that the staging pose is pointing in the same direction").
 // Nav2 를 고친 판으로 올리면 두 보정 모두 거꾸로 작용하므로 끈다 (<plugin>.jazzy_backward_fix).
+// 고쳐진 판은 1.3.12 부터다. YAML 에 적지 않으면 설치된 판을 보고 스스로 정한다 (backward_fix_version.hpp).
 #ifndef TETRA_DOCKING__BACKWARD_PROJECTION_HPP_
 #define TETRA_DOCKING__BACKWARD_PROJECTION_HPP_
 

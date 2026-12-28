@@ -56,6 +56,9 @@
    접점이 붙었다 끊기면(contact_reseat, 기본 켬, src/contact_reseat.cpp) waitForCharge 의 isCharging 이 도킹 방향(dock_backwards 를 따름)으로
    contact_reseat_speed(0.015 m/s)로 처음 접점 자리에서 contact_reseat_max(3 cm)까지 들어가고, 접점이 돌아오거나 도킹 방향 범퍼가 눌리면 선다.
    실기 M 2026-12-17~22: 첫 접점 5 s 뒤 "Timed out waiting for charge" 가 되풀이됐다 (접점 정지가 접점 가장자리에 세운 것으로 봄). M wait_charge_timeout 8 s.
+   접점은 contact_hold_time(M YAML 4 s, 코드 기본 0 = 끔, 다른 모델은 실기 확인 전이라 끔) 동안 이어져야 성공이다 (src/contact_hold.cpp, 계산 include/tetra_docking/contact_hold.hpp·test/test_contact_hold.cpp).
+   실기 M 2026-12-28 12:13: 접점이 한 번 잡히자 바로 성공으로 끝나 약 2 s 뒤 끊겼을 때 다시 앉히기가 돌 기회가 없었다. 0.1 s 안의 튐은 이어 세고, 끊기면 처음부터 센다.
+   그래서 M wait_charge_timeout 을 12 s 로 늘렸다. contact_hold_time 이 그보다 길면 플러그인이 (timeout - 1 s)로 줄이고 경고한다.
    **두 동작 모두 실기에서 돌려 보지 않았다.**
    그래도 실패하면 docking_server max_retries(YAML 1, 관제 '도킹 재시도 횟수'가 충전 목표마다 0~5 로 넣음)로 staging 부터 다시
    push_until_contact(관제 '충전 신호가 올 때까지 밀어 넣기', 기본 켬, src/approach_options.cpp): 접근 중에는 자세가 도크 자세에 닿아도
@@ -71,12 +74,12 @@
      매 주기의 순서(가운데 맞추기 → 멈춰서 확인 → 못 보면 탐색 → 정밀 접근)는 src/refined_pose.cpp refineFromTagDetection 에 있다.
      탐색도 yaw 고정도 끈 모델(EDU, MH, SM)은 확인 없이 바로 접근한다 (TagSearchState::needsConfirmation, 테스트로 고정)
      후진 도킹(M, staging_yaw_offset pi): bumper_mask 8(뒤)·undock_bumper_mask 1(앞), tag staging 의 축 판정·태그 시야 계산도 후진을 따른다
-     **Jazzy 1.3.10 후진 도킹 보정**(`jazzy_backward_fix`, 기본 켬, 서버 dock_backwards 일 때만, 계산 include/tetra_docking/backward_projection.hpp·test/test_backward_projection.cpp):
+     **Jazzy 1.3.10 후진 도킹 보정**(`jazzy_backward_fix`, 적지 않으면 설치된 opennav_docking 판으로 정함: 1.3.12 앞이면 켬, src/backward_fix_option.cpp·test/test_backward_fix_version.cpp. true·false 를 적으면 그 값. 서버 dock_backwards 일 때만, 계산 include/tetra_docking/backward_projection.hpp·test/test_backward_projection.cpp):
      1.3.10 docking_server 는 ① 제어 목표를 방향을 먼저 뒤집은 뒤 0.25 m 투영해 도크 너머가 아니라 로봇 쪽 0.25 m 에 두고(로봇이 그 점에 닿아 직진 속도 0, 도크 0.25 m 앞에서 섬),
      ② 언도킹에서 로봇 방향(충전기를 등진 쪽)을 그대로 getStagingPose 에 넘겨 staging 이 충전기 안쪽 0.7 m 에 잡힌다(제자리에서 천천히 돌다 시간 초과). Nav2 main 은 둘 다 고쳤다.
      getRefinedPose 는 판정 기준(bumper_contact 기준·dock_pose_)을 남긴 뒤 돌려주는 자세만 도크 축으로 0.5 m 깊게 옮기고(src/bumper_contact.cpp),
      언도킹 getStagingPose 는 로봇 yaw 에 pi 를 더해 넘긴다(src/tag_staging.cpp). Gazebo M 2026-12-22: 보정 전 세 번 모두 도크 0.25 m 앞에서 멈춤 → 보정 뒤 두 번 연속 도킹 12 s·언도킹 14 s.
-     **실기 M 에서는 아직 돌려 보지 않았다** (실기 M 의 도킹 영점 dock_offset_x 가 이 버그를 메우고 있었다면 영점을 다시 맞춘다). Nav2 를 main 판으로 올리면 끈다(거꾸로 작용).
+     **실기 M 에서는 아직 돌려 보지 않았다** (실기 M 의 도킹 영점 dock_offset_x 가 이 버그를 메우고 있었다면 영점을 다시 맞춘다). Nav2 1.3.12 에서 둘 다 고쳐졌고(판마다 docking_server.cpp 를 비교해 확인) 그 뒤 판에서 켜면 거꾸로 작용한다: 실기 M 2026-12-28 1.3.14 에서 나올 때 약 130 도 돌고 905, 끄고 나서는 곧게 나왔다.
      detection_source 가 lidar 면(EDU, 관제 옵션 dock_detection 을 목표 직전에 넣음) 태그 대신 스테이션의 V 자 홈 검출(lidar_detection_topic,
      tetra_config params/vdock_edu.yaml 의 line_docking_detector)을 쓴다 (src/lidar_detection.cpp). 검출 자세는 태그와 같은 자리·축이라
      external_detection_* 를 같이 쓰고, 영점·blind approach 는 태그와 같다. 태그 staging·탐색·확인은 건너뛰고 등록된 도크 자세에서 시작한다.
