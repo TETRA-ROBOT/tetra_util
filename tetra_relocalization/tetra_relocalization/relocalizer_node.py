@@ -14,7 +14,8 @@ import threading
 
 import numpy as np
 import rclpy
-from geometry_msgs.msg import PoseWithCovarianceStamped, TransformStamped
+from builtin_interfaces.msg import Time as TimeMessage
+from geometry_msgs.msg import Point, PoseWithCovarianceStamped, Quaternion, Vector3
 from lifecycle_msgs.msg import State
 from lifecycle_msgs.srv import GetState
 from nav_msgs.msg import OccupancyGrid, Odometry
@@ -28,6 +29,8 @@ from std_srvs.srv import Empty
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from .policy import Decision, LostDetector, PolicyConfig, find_correction
+from .restore_check import RestoreCheckConfig
+from .restore_verifier import RestoreVerifier, ScanSample
 from .scan_matcher import (MapMatcher, Pose2D, SearchResult, SearchWindow, base_pose_from_sensor,
                            scan_to_points)
 from .search_worker import SearchWorker
@@ -35,8 +38,7 @@ from .search_worker import SearchWorker
 NOMOTION_UPDATES = 3
 
 
-def _pose_from_transform(transform: TransformStamped) -> Pose2D:
-    t, q = transform.transform.translation, transform.transform.rotation
+def _pose_from_parts(t: Vector3 | Point, q: Quaternion) -> Pose2D:
     return Pose2D(t.x, t.y, math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)))
 
 
@@ -61,6 +63,7 @@ class Relocalizer(Node):
         self._odom: Odometry | None = None
         self._pending_nomotion = 0
         self._amcl_active = False
+        self._own_initial_pose: Pose2D | None = None
         self._tf_buffer = Buffer()
         self._tf_listener = TransformListener(self._tf_buffer, self, spin_thread=True)
 
@@ -72,6 +75,12 @@ class Relocalizer(Node):
         self._initial_pose_pub = self.create_publisher(PoseWithCovarianceStamped, 'initialpose', 10)
         self._ratio_pub = self.create_publisher(Float32, '~/scan_match_ratio', 10)
         self._event_pub = self.create_publisher(String, '~/event', 10)
+        verify_result_pub = self.create_publisher(String, '~/verify_result', 10)
+        self._verifier = RestoreVerifier(
+            RestoreCheckConfig(**{name: self._param(name) for name in RestoreCheckConfig.__dataclass_fields__}),
+            self._windows()[0], (self._param('ambiguity_distance'), math.radians(self._param('ambiguity_yaw_deg'))),
+            verify_result_pub.publish, self._correct_restored_pose, lambda text: self.get_logger().info(text))
+        self.create_subscription(String, '~/verify_request', self._verifier.on_request, 10)
         self._nomotion_client = self.create_client(Empty, 'request_nomotion_update')
         # 맵핑으로 바꿀 때 관제는 Nav2 를 끄지 않고 lifecycle 로 멈춘다. 그동안 /map 은 SLAM 지도라 여기서 손대지 않는다
         self._amcl_state_client = self.create_client(GetState, f"{self._param('amcl_node')}/get_state")
@@ -93,6 +102,7 @@ class Relocalizer(Node):
             'corrected_xy_stddev': 0.1, 'corrected_yaw_stddev_deg': 3.0,
         }
         defaults.update({name: field.default for name, field in PolicyConfig.__dataclass_fields__.items()})
+        defaults.update({name: field.default for name, field in RestoreCheckConfig.__dataclass_fields__.items()})
         for name, value in defaults.items():
             self.declare_parameter(name, value)
 
@@ -103,6 +113,7 @@ class Relocalizer(Node):
         return self.get_clock().now().nanoseconds * 1e-9
 
     def _on_map(self, grid: OccupancyGrid) -> None:
+        self._verifier.start_over(self._now())
         info = grid.info
         occupied = np.array(grid.data, dtype=np.int16).reshape(info.height, info.width) > 50
         self._matcher = MapMatcher(occupied, info.resolution, info.origin.position.x, info.origin.position.y,
@@ -116,7 +127,10 @@ class Relocalizer(Node):
     def _on_odom(self, odom: Odometry) -> None:
         self._odom = odom
 
-    def _on_initial_pose(self, _: PoseWithCovarianceStamped) -> None:
+    def _on_initial_pose(self, message: PoseWithCovarianceStamped) -> None:
+        pose = _pose_from_parts(message.pose.pose.position, message.pose.pose.orientation)
+        if pose != self._own_initial_pose:
+            self._verifier.on_foreign_initial_pose(pose, self._now())
         # 사람이 웹에서 지정했든 이 노드가 보냈든 AMCL 이 수렴할 시간을 준다
         self._invalidate(self._config.hold_after_initial_pose)
 
@@ -139,6 +153,7 @@ class Relocalizer(Node):
         if active != self._amcl_active:
             # 다시 켜질 때는 보통 새 지도·새 초기 위치가 함께 온다. 꺼질 때(맵핑 전환)는 찾던 결과를 버린다
             self._invalidate(self._config.hold_after_initial_pose)
+            self._verifier.start_over(self._now())
         self._amcl_active = active
 
     def _moving_too_fast(self) -> bool:
@@ -149,7 +164,8 @@ class Relocalizer(Node):
 
     def _lookup(self, target: str, source: str, stamp: Time) -> Pose2D | None:
         try:
-            return _pose_from_transform(self._tf_buffer.lookup_transform(target, source, stamp, Duration(seconds=0.2)))
+            transform = self._tf_buffer.lookup_transform(target, source, stamp, Duration(seconds=0.2)).transform
+            return _pose_from_parts(transform.translation, transform.rotation)
         except TransformException:
             return None
 
@@ -174,6 +190,13 @@ class Relocalizer(Node):
         # 찾는 중에도 일치율은 계속 낸다 (관제 기록). 새 찾기는 지금 찾기가 끝난 뒤에만
         if self._worker.busy():
             return
+        if self._verifier.active() and self._odom is not None:
+            # 재시작 뒤 확인하는 동안은 평소 규칙 대신 이쪽이 먼저 찾는다. 찾지 않는 주기에는 아래 평소 규칙도 돈다
+            odom = self._odom.pose.pose
+            self._verifier.on_sample(ScanSample(self._now(), points, sensor, mount,
+                                                _pose_from_parts(odom.position, odom.orientation)), self._matcher, self._worker)
+            if self._worker.busy():
+                return
         with self._state_lock:
             lost = self._detector.update(self._now(), ratio)
             generation = self._generation
@@ -205,7 +228,8 @@ class Relocalizer(Node):
         applied = decision is Decision.CORRECT and self._param('apply') and not stale
         self._report(decision, applied, current, found, ratio, result, stale)
         if applied:
-            self._publish_initial_pose(found, scan)
+            self._verifier.start_over(self._now())
+            self._publish_initial_pose(found, scan.header.stamp)
         elif not stale:
             with self._state_lock:
                 self._detector.hold(self._now(), self._config.retry_interval)
@@ -236,10 +260,15 @@ class Relocalizer(Node):
         else:
             self.get_logger().info(message)
 
-    def _publish_initial_pose(self, pose: Pose2D, scan: LaserScan) -> None:
+    def _correct_restored_pose(self, pose: Pose2D) -> None:
+        # 서 있을 때만 불리므로 시각은 지금으로 둔다
+        if self._param('apply'):
+            self._publish_initial_pose(pose, self.get_clock().now().to_msg())
+
+    def _publish_initial_pose(self, pose: Pose2D, stamp: TimeMessage) -> None:
         message = PoseWithCovarianceStamped()
         # 스캔 시각의 자세다. AMCL 이 그 뒤 움직인 만큼을 odom 으로 옮겨 적용한다
-        message.header.stamp = scan.header.stamp
+        message.header.stamp = stamp
         message.header.frame_id = self._param('global_frame')
         message.pose.pose.position.x = pose.x
         message.pose.pose.position.y = pose.y
@@ -248,6 +277,7 @@ class Relocalizer(Node):
         xy_variance = self._param('corrected_xy_stddev') ** 2
         message.pose.covariance[0] = message.pose.covariance[7] = xy_variance
         message.pose.covariance[35] = math.radians(self._param('corrected_yaw_stddev_deg')) ** 2
+        self._own_initial_pose = _pose_from_parts(message.pose.pose.position, message.pose.pose.orientation)
         self._initial_pose_pub.publish(message)
         with self._state_lock:
             self._detector.hold(self._now(), self._config.hold_after_initial_pose)

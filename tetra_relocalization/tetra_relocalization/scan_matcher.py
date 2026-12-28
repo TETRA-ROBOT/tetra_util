@@ -62,6 +62,14 @@ def base_pose_from_sensor(sensor_in_map: Pose2D, sensor_in_base: Pose2D) -> Pose
     return Pose2D(x, y, yaw)
 
 
+def sensor_pose_from_base(base_in_map: Pose2D, sensor_in_base: Pose2D) -> Pose2D:
+    """base_pose_from_sensor 의 반대"""
+    cos_yaw, sin_yaw = math.cos(base_in_map.yaw), math.sin(base_in_map.yaw)
+    return Pose2D(base_in_map.x + cos_yaw * sensor_in_base.x - sin_yaw * sensor_in_base.y,
+                  base_in_map.y + sin_yaw * sensor_in_base.x + cos_yaw * sensor_in_base.y,
+                  normalize_angle(base_in_map.yaw + sensor_in_base.yaw))
+
+
 class MapMatcher:
     def __init__(self, occupied: np.ndarray, resolution: float, origin_x: float, origin_y: float,
                  hit_tolerance: float) -> None:
